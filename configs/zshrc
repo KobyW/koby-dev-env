@@ -236,7 +236,10 @@ export BUN_INSTALL="$HOME/.bun"
 export PATH="$BUN_INSTALL/bin:$PATH"
 
 if [[ -n "$WSL_DISTRO_NAME" ]]; then
-  alias desktop="cd /mnt/c/Users/Koby/Desktop"
+  # Resolve the Windows user profile at call time so this works for any user
+  desktop() {
+    cd "$(wslpath "$(cmd.exe /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r')")/Desktop"
+  }
 fi
 alias cdsp='env -i SHELL=/bin/bash HOME="$HOME" PATH="$PATH" TERM="$TERM" COLORTERM="$COLORTERM" claude --dangerously-skip-permissions'
 alias cdspc='env -i SHELL=/bin/bash HOME="$HOME" PATH="$PATH" TERM="$TERM" COLORTERM="$COLORTERM" claude --dangerously-skip-permissions --continue'
@@ -259,7 +262,7 @@ export QLTY_INSTALL="$HOME/.qlty"
 export PATH="$QLTY_INSTALL/bin:$PATH"
 
 # Continuous-Claude OPC directory (for skills to find scripts)
-export CLAUDE_OPC_DIR="/home/woodk/continuous-claude/opc"
+export CLAUDE_OPC_DIR="$HOME/continuous-claude/opc"
 
 # Elan (Lean version manager)
 [ -f "$HOME/.elan/env" ] && source "$HOME/.elan/env"
