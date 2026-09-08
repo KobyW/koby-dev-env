@@ -696,7 +696,8 @@
     - name: Install Lazydocker (Linux)
       ansible.builtin.shell: curl https://raw.githubusercontent.com/jesseduffield/lazydocker/master/scripts/install_update_linux.sh | bash
       args:
-        creates: /usr/local/bin/lazydocker
+        chdir: "{{ home_dir }}"
+        creates: "{{ home_dir }}/.local/bin/lazydocker"
       when: is_linux
       tags:
         - light
