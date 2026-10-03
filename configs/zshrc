@@ -214,9 +214,50 @@ echo -e "${GREEN}HOST:${HOSTNAME} ${NC}"
 
 [ -f ~/.fzf.zsh ] && source ~/.fzf.zsh
 
-export NVM_DIR="$HOME/.nvm"
-[ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"  # This loads nvm
-[ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"  # This loads nvm bash_completion
+# nvm (lazy-loaded). Sourcing nvm.sh costs a few hundred ms, so instead:
+# - put the default alias's node bin dir on PATH directly, so node/npm/npx and
+#   global npm tools (claude, codex, ...) resolve immediately;
+# - load nvm.sh (+ completion) the first time `nvm` is run, or the first time
+#   node/npm/npx/corepack is run when there is no usable default.
+export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
+if [[ -s "$NVM_DIR/nvm.sh" ]]; then
+  _nvm_lazy_load() {
+    unfunction nvm node npm npx corepack _nvm_lazy_load 2>/dev/null
+    \. "$NVM_DIR/nvm.sh"
+    [[ -s "$NVM_DIR/bash_completion" ]] && \. "$NVM_DIR/bash_completion"
+  }
+  nvm() { _nvm_lazy_load; nvm "$@"; }
+
+  # Resolve alias/default without nvm.sh: follow alias files ("lts/*" ->
+  # "lts/jod" -> "v22.x.y"), then pick the newest installed matching version.
+  _nvm_default_bin() {
+    local a=default i
+    local -a vers
+    [[ -f "$NVM_DIR/alias/default" ]] || return 1
+    for i in {1..5}; do
+      [[ -f "$NVM_DIR/alias/$a" ]] || break
+      a="$(<"$NVM_DIR/alias/$a")"
+      a="${a//[[:space:]]/}"
+    done
+    a="${a#v}"
+    case "$a" in
+      node|stable) vers=("$NVM_DIR"/versions/node/v*(N/nOn)) ;;
+      ""|*/*|system|iojs*) return 1 ;;
+      *) vers=("$NVM_DIR"/versions/node/v${a}(|.*)(N/nOn)) ;;
+    esac
+    (( $#vers )) && [[ -x "${vers[1]}/bin/node" ]] || return 1
+    REPLY="${vers[1]}/bin"
+  }
+  if _nvm_default_bin; then
+    export PATH="$REPLY:$PATH"
+  else
+    node()     { _nvm_lazy_load; node "$@"; }
+    npm()      { _nvm_lazy_load; npm "$@"; }
+    npx()      { _nvm_lazy_load; npx "$@"; }
+    corepack() { _nvm_lazy_load; corepack "$@"; }
+  fi
+  unfunction _nvm_default_bin
+fi
 export PATH="$HOME/.spin/bin:$PATH"
 
 purge_path_duplicates() {
