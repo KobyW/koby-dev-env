@@ -182,11 +182,6 @@ alias sshls="ls $HOME/.ssh"
 alias sshchmod="chmod 600 $HOME/.ssh/* && chmod 700 $HOME/.ssh"
 alias lg="lazygit"
 
-# Enable zoxide
-#eval "$(zoxide init zsh)"
-eval "$(zoxide init --cmd cd zsh)"
-#alias cd='z'
-
 bindkey '^N' autosuggest-accept
 
 ## SOURCING ALL ZSHRC FILES FROM SPECIFIED DIRS ##
@@ -354,5 +349,20 @@ if [[ -z "$JAVA_HOME" ]]; then
     # Linux: sudo apt install -y openjdk-21-jdk
     # Resolve /usr/bin/javac -> /etc/alternatives -> <jdk>/bin/javac (any arch)
     export JAVA_HOME="${${commands[javac]:A}:h:h}"
+  fi
+fi
+
+# zoxide: keep this at the very end of the file (it installs a chpwd hook and
+# warns when something set up later interferes with it).
+# Humans get `cd` = zoxide. AI agent shells (Claude Code sets $CLAUDECODE)
+# snapshot functions but not the chpwd hook, so a zoxide `cd` there prints the
+# zoxide doctor warning on every call: give them the builtin `cd` (z/zi are
+# still defined) and turn the doctor off.
+if (( $+commands[zoxide] )); then
+  if [[ -n "$CLAUDECODE" ]]; then
+    export _ZO_DOCTOR=0
+    eval "$(zoxide init zsh)"
+  else
+    eval "$(zoxide init --cmd cd zsh)"
   fi
 fi
