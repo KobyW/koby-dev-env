@@ -87,7 +87,6 @@
     linux_light_packages:
       - bat
       - fzf
-      - expect
       - wget
       - zsh
       - tmux
@@ -98,7 +97,6 @@
     macos_light_packages:
       - bat
       - fzf
-      - expect
       - wget
       - zsh
       - tmux
