@@ -13,19 +13,23 @@ user=$(whoami)
 host=$(hostname -s)
 dir=$(basename "$(pwd)")
 
-# Extract context window data and calculate percentage
-used_pct=$(echo "$input" | jq -r '.context_window.used_percentage // empty')
+# Extract context window data and calculate percentage (needs jq; without it
+# the percentage segment is left out)
+percentage=""
+if command -v jq >/dev/null 2>&1; then
+  used_pct=$(echo "$input" | jq -r '.context_window.used_percentage // empty')
 
-if [ -n "$used_pct" ]; then
-  percentage=$(printf "%.0f" "$used_pct")
-else
-  used=$(echo "$input" | jq -r '.context_window.total_input_tokens // 0')
-  max=$(echo "$input" | jq -r '.context_window.context_window_size // 0')
-  
-  if [ "$max" -gt 0 ]; then
-    percentage=$(awk "BEGIN {printf \"%.0f\", ($used / $max) * 100}")
+  if [ -n "$used_pct" ]; then
+    percentage=$(printf "%.0f" "$used_pct")
   else
-    percentage="0"
+    used=$(echo "$input" | jq -r '.context_window.total_input_tokens // 0')
+    max=$(echo "$input" | jq -r '.context_window.context_window_size // 0')
+
+    if [ "$max" -gt 0 ]; then
+      percentage=$(awk "BEGIN {printf \"%.0f\", ($used / $max) * 100}")
+    else
+      percentage="0"
+    fi
   fi
 fi
 
@@ -56,16 +60,20 @@ if git rev-parse --git-dir > /dev/null 2>&1; then
 fi
 
 # Determine color based on percentage
-if [ "$percentage" -le 40 ]; then
-  pct_color="$GREEN"
-elif [ "$percentage" -le 70 ]; then
-  pct_color="$YELLOW"
-else
-  pct_color="$RED"
+pct_section=""
+if [ -n "$percentage" ]; then
+  if [ "$percentage" -le 40 ]; then
+    pct_color="$GREEN"
+  elif [ "$percentage" -le 70 ]; then
+    pct_color="$YELLOW"
+  else
+    pct_color="$RED"
+  fi
+  pct_section="${DIM} | ${RESET}${pct_color}${percentage}%${RESET}"
 fi
 
 # Get current time in HH:MM format
 current_time=$(date +%H:%M)
 
 # Output the status line using echo -e for proper escape code handling
-echo -n "${BLUE}${FOLDER_ICON} ${user}@${host}${RESET}${DIM}:${RESET}${LIGHT_BLUE}${dir}${RESET}${git_section}${DIM} | ${RESET}${pct_color}${percentage}%${RESET}${DIM} | ${RESET}${DIM}${current_time} ${CLOCK_ICON}${RESET}"
+echo -n "${BLUE}${FOLDER_ICON} ${user}@${host}${RESET}${DIM}:${RESET}${LIGHT_BLUE}${dir}${RESET}${git_section}${pct_section}${DIM} | ${RESET}${DIM}${current_time} ${CLOCK_ICON}${RESET}"
