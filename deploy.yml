@@ -10,9 +10,16 @@
 #   --skip-tags "heavy" - Install everything except heavy tools
 # By default (no tags specified), all tasks will run
 #
+# Deploying a different checkout: -e repo_dir=/path/to/koby-dev-env links from
+# that directory and skips the GitHub clone (the clone only runs when
+# repo_dir does not exist yet).
+#
+# Layout: this file holds the play header and vars; tasks live in
+# tasks/<area>.yml (static import_tasks, so tags behave as if inline).
+#
 # Prerequisites:
 #   - macOS: brew must be installed (https://brew.sh)
-#   - macOS: ansible-galaxy collection install community.general
+#   - macOS: ansible-galaxy collection install -r requirements.yml
 #
 # Error handling: a failed task aborts the run for that host. Only optional,
 # best-effort third-party installers (pfetch, lazydocker, lazygit, cargo) set
