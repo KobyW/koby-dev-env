@@ -181,7 +181,10 @@ elif (( $+commands[batcat] )); then
   alias cat="batcat --style=plain"
 fi
 alias nvim-edit="nvim ~/.config/nvim/init.lua"
-alias tpm-install="rm -rf ~/.config/tmux/plugins/tmux && ~/.tmux/plugins/tpm/scripts/install_plugins.sh"
+# Reinstall the catppuccin theme at the version pinned in tmux.conf (TPM never
+# re-checks-out an installed plugin). TPM keeps plugins in ~/.tmux/plugins
+# for ~/.tmux.conf; ~/.config/tmux/plugins is from older XDG-style setups.
+alias tpm-install="rm -rf ~/.tmux/plugins/tmux ~/.config/tmux/plugins/tmux && ~/.tmux/plugins/tpm/bin/install_plugins"
 alias tmux-edit-home="vim ~/.tmux.conf"
 alias tmux-reset="tmux kill-server; rm -rf /tmp/tmux-* && tpm-install"
 alias tmux-restart="tmux kill-server; rm -rf /tmp/tmux-* && tpm-install"
