@@ -1,42 +1,32 @@
-FROM debian:bullseye-slim
+# Disposable SSH target for test.sh. Deliberately minimal: only what Ansible
+# needs to connect (sshd, sudo, python3), with no apt package lists left in
+# the image, so the playbook has to cope with a genuinely fresh host.
+ARG BASE_IMAGE=ubuntu:24.04
+FROM ${BASE_IMAGE}
 
-ARG USER=${USER}
+ARG TEST_USER=devtest
 
-# Avoid prompts from apt
 ENV DEBIAN_FRONTEND=noninteractive
 
-# Update and install necessary packages
-RUN apt-get update && apt-get install -y \
-    sudo \
-    ssh \
-    openssh-server \
-    python3 \
-    python3-pip \
-    vim \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends openssh-server sudo python3 \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
-# Setup running user on the container with sudo rights and
-# password-less ssh login
-RUN useradd -m ${USER}
-RUN adduser ${USER} sudo
-RUN echo "${USER} ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/sudoers
+# Passwordless sudo user, reachable with the throwaway key test.sh generated.
+RUN useradd --create-home --shell /bin/bash "${TEST_USER}" \
+    && echo "${TEST_USER} ALL=(ALL) NOPASSWD: ALL" > "/etc/sudoers.d/${TEST_USER}" \
+    && chmod 0440 "/etc/sudoers.d/${TEST_USER}" \
+    && install -d -m 0700 -o "${TEST_USER}" -g "${TEST_USER}" "/home/${TEST_USER}/.ssh"
+# (No COPY --chmod: it needs BuildKit, and the legacy builder must work too.)
+COPY authorized_keys /home/${TEST_USER}/.ssh/authorized_keys
+RUN chown "${TEST_USER}:${TEST_USER}" "/home/${TEST_USER}/.ssh/authorized_keys" \
+    && chmod 0600 "/home/${TEST_USER}/.ssh/authorized_keys"
 
-# As the user setup the ssh identity using the key in the tmp folder
-USER "${USER}"
-RUN mkdir ~/.ssh
-RUN chmod -R 700 ~/.ssh
-COPY --chown=${USER}:sudo id_rsa.pub /home/${USER}/.ssh/id_rsa.pub
-RUN cat ~/.ssh/id_rsa.pub >> ~/.ssh/authorized_keys
-RUN chmod 644 ~/.ssh/id_rsa.pub
-RUN chmod 644 ~/.ssh/authorized_keys
+# Marker test.sh checks over SSH before running the playbook, so a wrong
+# inventory can never deploy to the machine running the tests.
+RUN mkdir -p /run/sshd \
+    && echo "koby-dev-env disposable test container" > /etc/koby-dev-env-test
 
-# start ssh with port exposed
-USER root
-RUN service ssh start
-
-# Expose the ssh port
 EXPOSE 22
-
-# Set the entry point to bash
-CMD ["/usr/sbin/sshd", "-D"]
+CMD ["/usr/sbin/sshd", "-D", "-e"]
