@@ -225,17 +225,25 @@ purge_path_duplicates() {
 purge_path_duplicates
 
 fix-ssh-perms() {
-  echo "chmod 700 ~/.ssh"
-  chmod 700 ~/.ssh
-  echo "chmod 600 ~/.ssh/id_rsa"
-  chmod 600 ~/.ssh/id_rsa
-  echo "chmod 644 ~/.ssh/id_rsa.pub"
-  chmod 644 ~/.ssh/id_rsa.pub
-  echo "chmod 600 ~/.ssh/authorized_keys"
-  chmod 600 ~/.ssh/authorized_keys
+  local dir="$HOME/.ssh" f
+  [[ -d "$dir" ]] || { echo "No $dir directory"; return 1; }
+  # Primary group differs by OS (e.g. "staff" on macOS), so ask rather than assume $USER
+  local group="$(id -gn)"
 
-  echo "chown -R $USER:$USER ~/.ssh"
-  chown -R "$USER:$USER" ~/.ssh
+  echo "chmod 700 $dir"
+  chmod 700 "$dir"
+  for f in "$dir"/*(N.); do
+    case "${f:t}" in
+      *.pub|known_hosts*)
+        echo "chmod 644 $f"; chmod 644 "$f" ;;
+      *)
+        # private keys (id_rsa, id_ed25519, ...), authorized_keys, config, ...
+        echo "chmod 600 $f"; chmod 600 "$f" ;;
+    esac
+  done
+
+  echo "chown -R $USER:$group $dir"
+  chown -R "$USER:$group" "$dir"
 }
 
 # bun completions
