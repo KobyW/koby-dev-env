@@ -1,6 +1,25 @@
 ---
-# tmux: tpm and .tmux.conf link.
+# tmux: package, tpm and .tmux.conf link.
 # Imported by deploy.yml; tags are set per task here.
+
+# The light package lists install tmux too; these make --tags tmux work on
+# its own on a fresh host.
+- name: Install tmux (Linux)
+  become: yes
+  ansible.builtin.package:
+    name: tmux
+    state: present
+  when: is_linux
+  tags:
+    - tmux
+
+- name: Install tmux (macOS)
+  community.general.homebrew:
+    name: tmux
+    state: present
+  when: is_macos
+  tags:
+    - tmux
 
 - name: Install tpm (tmux plugin manager)
   ansible.builtin.git:
