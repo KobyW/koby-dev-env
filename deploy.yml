@@ -33,6 +33,13 @@
     home_dir: "{{ ansible_env.HOME | default('/home/' + ansible_user) }}"
     brew_prefix: "{{ '/opt/homebrew' if ansible_architecture == 'arm64' else '/usr/local' }}"
 
+    # Dotfiles repo on the target host. Every link source points into it.
+    # Override with -e repo_dir=/path to deploy an existing checkout or plain
+    # directory: the clone is skipped whenever repo_dir already exists.
+    repo_dir: "{{ home_dir }}/koby-dev-env"
+    repo_url: https://github.com/KobyW/koby-dev-env
+    repo_version: main
+
     # Neovim: official release tarballs cover Linux x86_64 + arm64 and macOS
     neovim_version: "v0.12.4"
     neovim_arch: "{{ 'arm64' if ansible_architecture in ['aarch64', 'arm64'] else 'x86_64' }}"
@@ -162,21 +169,40 @@
       tags:
         - always
 
+    - name: Check for existing koby-dev-env checkout
+      ansible.builtin.stat:
+        path: "{{ repo_dir }}"
+      register: repo_dir_stat
+      tags:
+        - always
+
+    - name: Check whether koby-dev-env is a git checkout
+      ansible.builtin.stat:
+        path: "{{ repo_dir }}/.git"
+      register: repo_git_stat
+      tags:
+        - never
+        - sync
+
+    # Only clones when repo_dir is missing; an existing checkout, worktree or
+    # plain directory (e.g. a test harness copy) is used as-is.
     - name: Clone koby-dev-env repository
       ansible.builtin.git:
-        repo: https://github.com/KobyW/koby-dev-env
-        dest: "{{ home_dir }}/koby-dev-env"
-        version: main
+        repo: "{{ repo_url }}"
+        dest: "{{ repo_dir }}"
+        version: "{{ repo_version }}"
         update: no
+      when: not repo_dir_stat.stat.exists
       tags:
         - always
 
     - name: Sync koby-dev-env repository
       ansible.builtin.git:
-        repo: https://github.com/KobyW/koby-dev-env
-        dest: "{{ home_dir }}/koby-dev-env"
-        version: main
+        repo: "{{ repo_url }}"
+        dest: "{{ repo_dir }}"
+        version: "{{ repo_version }}"
         update: yes
+      when: repo_git_stat.stat.exists
       tags:
         - never
         - sync
@@ -257,7 +283,7 @@
 
         - name: Link .zshrc
           ansible.builtin.file:
-            src: "{{ home_dir }}/koby-dev-env/configs/zshrc"
+            src: "{{ repo_dir }}/configs/zshrc"
             dest: "{{ home_dir }}/.zshrc"
             state: link
             force: yes
@@ -323,7 +349,7 @@
 
         - name: Link p10k.zsh
           ansible.builtin.file:
-            src: "{{ home_dir }}/koby-dev-env/configs/p10k.zsh"
+            src: "{{ repo_dir }}/configs/p10k.zsh"
             dest: "{{ home_dir }}/.p10k.zsh"
             state: link
             force: yes
@@ -463,8 +489,15 @@
         - neovim
         - lvim-migrate
 
+    # Runs the script from repo_dir on the target (not the controller), like
+    # every other repo asset.
     - name: Back up and decommission LunarVim (idempotent)
-      ansible.builtin.script: "{{ playbook_dir }}/util/misc/decommission-lunarvim.sh"
+      ansible.builtin.command:
+        argv:
+          - bash
+          - "{{ repo_dir }}/util/misc/decommission-lunarvim.sh"
+      register: lvim_decommission
+      changed_when: "'nothing to do' not in lvim_decommission.stdout"
       when: lvim_bin.stat.exists or lvim_cfg.stat.exists
       tags:
         - light
@@ -507,7 +540,7 @@
 
     - name: Link ~/.config/nvim to repo config
       ansible.builtin.file:
-        src: "{{ home_dir }}/koby-dev-env/configs/nvim"
+        src: "{{ repo_dir }}/configs/nvim"
         dest: "{{ home_dir }}/.config/nvim"
         state: link
         force: yes
@@ -543,7 +576,7 @@
           when: tmux_conf_stat.stat.exists and not tmux_conf_stat.stat.islnk
         - name: Link .tmux.conf
           ansible.builtin.file:
-            src: "{{ home_dir }}/koby-dev-env/configs/tmux.conf"
+            src: "{{ repo_dir }}/configs/tmux.conf"
             dest: "{{ home_dir }}/.tmux.conf"
             state: link
             force: yes
@@ -572,7 +605,7 @@
 
     - name: Find repo Claude command files
       ansible.builtin.find:
-        paths: "{{ home_dir }}/koby-dev-env/configs/claude/commands"
+        paths: "{{ repo_dir }}/configs/claude/commands"
         patterns: "*.md"
       register: claude_commands
       tags:
@@ -594,7 +627,7 @@
 
     - name: Find repo Claude scripts
       ansible.builtin.find:
-        paths: "{{ home_dir }}/koby-dev-env/configs/claude/scripts"
+        paths: "{{ repo_dir }}/configs/claude/scripts"
         patterns: "*.sh"
       register: claude_scripts
       tags:
@@ -616,7 +649,7 @@
 
     - name: Find repo Claude skills
       ansible.builtin.find:
-        paths: "{{ home_dir }}/koby-dev-env/configs/claude/skills"
+        paths: "{{ repo_dir }}/configs/claude/skills"
         file_type: directory
         recurse: no
       register: claude_skills
@@ -655,7 +688,7 @@
 
     - name: Link Claude statusline script
       ansible.builtin.file:
-        src: "{{ home_dir }}/koby-dev-env/configs/claude/statusline-command.sh"
+        src: "{{ repo_dir }}/configs/claude/statusline-command.sh"
         dest: "{{ home_dir }}/.claude/statusline-command.sh"
         state: link
         force: yes
