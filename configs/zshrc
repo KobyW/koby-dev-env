@@ -109,16 +109,23 @@ if [[ -z "$TMUX" && "$TERM" == "xterm" ]]; then
 fi
 export COLORTERM="truecolor"
 
+# koby-dev-env checkout this file belongs to: ~/.zshrc is a symlink into it,
+# so follow the link (works for any repo_dir). Falls back to ~/koby-dev-env
+# when ~/.zshrc is a plain copy.
+KOBY_DEV_ENV="${${(%):-%x}:A:h:h}"
+[[ -d "$KOBY_DEV_ENV/env" && -d "$KOBY_DEV_ENV/configs" ]] || KOBY_DEV_ENV="$HOME/koby-dev-env"
+export KOBY_DEV_ENV
+
 # Edit machine-specific zshrc
 edit-machine-specific(){
-  if [ -f "$HOME/koby-dev-env/env/zsh-machine-specific.zshrc" ]; then
-    vim $HOME/koby-dev-env/env/zsh-machine-specific.zshrc
+  local f="$KOBY_DEV_ENV/env/zsh-machine-specific.zshrc"
+  if [ -f "$f" ]; then
+    vim "$f"
   else
-    echo -e "${YELLOW}Initial edit detected, creating zsh-machine-specific.zshr${NC}"
+    echo -e "${YELLOW}Initial edit detected, creating zsh-machine-specific.zshrc${NC}"
     sleep 2
-    cp $HOME/koby-dev-env/env/zsh-machine-specific.zshrc $HOME/koby-dev-env/env/zsh-machine-specific.zshrc.bk-${today} 2> /dev/null
-    cp $HOME/koby-dev-env/env/zsh-machine-specific.example $HOME/koby-dev-env/env/zsh-machine-specific.zshrc
-    vim $HOME/koby-dev-env/env/zsh-machine-specific.zshrc
+    cp "$KOBY_DEV_ENV/env/zsh-machine-specific.example" "$f"
+    vim "$f"
   fi
 }
 alias ezm=edit-machine-specific
@@ -126,7 +133,7 @@ alias ezms=edit-machine-specific
 alias esm=edit-machine-specific
 alias ems=edit-machine-specific
 
-alias koby="cd $HOME/koby-dev-env/ && ls"
+alias koby='cd "$KOBY_DEV_ENV" && ls'
 
 alias tmxu=tmux
 
@@ -195,11 +202,11 @@ setopt NULL_GLOB
 
 # Define the directories to search for .zshrc files
 zshrc_directories=(
-    "$HOME/koby-dev-env/env"
-    "$HOME/koby-dev-env/util/ssh"
+    "$KOBY_DEV_ENV/env"
+    "$KOBY_DEV_ENV/util/ssh"
 )
 
-alias claude-init="$HOME/koby-dev-env/util/misc/claude-init.sh"
+alias claude-init='"$KOBY_DEV_ENV/util/misc/claude-init.sh"'
 
 # Loop through each directory and source all .zshrc files
 for dir in $zshrc_directories; do
