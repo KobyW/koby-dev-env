@@ -106,6 +106,65 @@
     - light
     - neovim
 
+# tree-sitter CLI (>= 0.26.1): nvim-treesitter's main branch builds parsers
+# with it. Linux uses the release binary (apt's is too old); macOS uses brew.
+- name: Check installed tree-sitter CLI version (Linux)
+  ansible.builtin.command:
+    argv: ["{{ home_dir }}/.local/bin/tree-sitter", --version]
+  register: tree_sitter_installed_version
+  changed_when: false
+  failed_when: false
+  when: is_linux
+  tags:
+    - light
+    - neovim
+    - tree-sitter
+
+# `tree-sitter --version` prints "tree-sitter 0.27.0".
+- name: Install tree-sitter CLI {{ tree_sitter_version }} (Linux)
+  when:
+    - is_linux
+    - tree_sitter_version not in (tree_sitter_installed_version.stdout | default('')).split()
+  tags:
+    - light
+    - neovim
+    - tree-sitter
+  block:
+    - name: Ensure ~/.local/bin exists
+      ansible.builtin.file:
+        path: "{{ home_dir }}/.local/bin"
+        state: directory
+        mode: '0755'
+
+    - name: Download tree-sitter CLI ({{ tree_sitter_arch }})
+      ansible.builtin.get_url:
+        url: "https://github.com/tree-sitter/tree-sitter/releases/download/v{{ tree_sitter_version }}/tree-sitter-linux-{{ tree_sitter_arch }}.gz"
+        dest: "/tmp/tree-sitter-linux-{{ tree_sitter_arch }}.gz"
+        mode: '0644'
+
+    - name: Unpack tree-sitter CLI into ~/.local/bin
+      ansible.builtin.shell: |
+        set -e
+        dest={{ (home_dir ~ '/.local/bin/tree-sitter') | quote }}
+        gunzip -c "/tmp/tree-sitter-linux-{{ tree_sitter_arch }}.gz" > "$dest.tmp"
+        chmod 0755 "$dest.tmp"
+        mv -f "$dest.tmp" "$dest"
+
+    - name: Remove tree-sitter download
+      ansible.builtin.file:
+        path: "/tmp/tree-sitter-linux-{{ tree_sitter_arch }}.gz"
+        state: absent
+
+- name: Install tree-sitter CLI (macOS/brew)
+  community.general.homebrew:
+    name: tree-sitter-cli
+    state: present
+  when: is_macos
+  tags:
+    - light
+    - neovim
+    - tree-sitter
+
 # LunarVim is unmaintained; this repo now ships a bare Neovim config
 # (configs/nvim). Any existing LunarVim install is archived to a
 # timestamped tarball in ~/.dotfile-backups and then removed.

@@ -44,6 +44,11 @@
     neovim_version: "v0.12.4"
     neovim_arch: "{{ 'arm64' if ansible_architecture in ['aarch64', 'arm64'] else 'x86_64' }}"
 
+    # tree-sitter CLI for nvim-treesitter (main branch needs >= 0.26.1).
+    # Linux: GitHub release binary in ~/.local/bin; macOS: brew tree-sitter-cli.
+    tree_sitter_version: "0.27.0"
+    tree_sitter_arch: "{{ 'arm64' if ansible_architecture in ['aarch64', 'arm64'] else 'x64' }}"
+
     # Lazygit: GitHub release binary on Linux (macOS uses brew). Bump to upgrade;
     # hosts with a different installed version are upgraded on the next run.
     lazygit_version: "0.65.1"

@@ -90,6 +90,7 @@ show_help() {
     echo -e "  ${GREEN}neovim${NC}              - Neovim, LunarVim migration and config link"
     echo -e "  ${GREEN}nvim-config${NC}         - Only link ~/.config/nvim"
     echo -e "  ${GREEN}lvim-migrate${NC}        - Only back up and remove an old LunarVim install"
+    echo -e "  ${GREEN}tree-sitter${NC}         - Only install the tree-sitter CLI (nvim-treesitter parsers)"
     echo -e "  ${GREEN}tmux${NC}                - tpm and .tmux.conf link (${GREEN}tpm${NC}, ${GREEN}tmux-copy${NC} individually)"
     echo -e "  ${GREEN}claude${NC}              - Claude Code commands/scripts/skills links and settings"
     echo -e "  ${GREEN}claude-settings${NC}     - Only merge the settings.json fragment"
