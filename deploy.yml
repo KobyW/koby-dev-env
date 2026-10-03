@@ -44,6 +44,11 @@
     neovim_version: "v0.12.4"
     neovim_arch: "{{ 'arm64' if ansible_architecture in ['aarch64', 'arm64'] else 'x86_64' }}"
 
+    # Lazygit: GitHub release binary on Linux (macOS uses brew). Bump to upgrade;
+    # hosts with a different installed version are upgraded on the next run.
+    lazygit_version: "0.65.1"
+    lazygit_arch: "{{ 'arm64' if ansible_architecture in ['aarch64', 'arm64'] else 'x86_64' }}"
+
     # Suffix for one-time config backups so repeated runs never overwrite them
     backup_suffix: "{{ ansible_date_time.iso8601_basic_short }}"
 
@@ -809,30 +814,33 @@
         - light
         - lazydocker
 
-    - name: Check if Lazygit is installed (Linux)
-      ansible.builtin.stat:
-        path: /usr/local/bin/lazygit
-      register: lazygit_installed
+    - name: Check installed Lazygit version (Linux)
+      ansible.builtin.command:
+        argv: [/usr/local/bin/lazygit, --version]
+      register: lazygit_installed_version
+      changed_when: false
+      failed_when: false
       when: is_linux
       tags:
         - light
         - lazygit
 
-    - name: Install Lazygit (Linux)
+    # Installs when missing or when the installed binary is not lazygit_version
+    # (`lazygit --version` prints "..., version=0.65.1, ...").
+    - name: Install Lazygit {{ lazygit_version }} (Linux)
       block:
-
-        - name: Set Lazygit download URL based on architecture
-          ansible.builtin.set_fact:
-            lazygit_url: "{{ 'https://github.com/jesseduffield/lazygit/releases/download/v0.43.1/lazygit_0.43.1_Linux_arm64.tar.gz' if ansible_architecture == 'aarch64' else 'https://github.com/jesseduffield/lazygit/releases/download/v0.43.1/lazygit_0.43.1_Linux_x86_64.tar.gz' }}"
 
         - name: Download Lazygit
           ansible.builtin.get_url:
-            url: "{{ lazygit_url }}"
+            url: "https://github.com/jesseduffield/lazygit/releases/download/v{{ lazygit_version }}/lazygit_{{ lazygit_version }}_linux_{{ lazygit_arch }}.tar.gz"
             dest: /tmp/lazygit.tar.gz
+            mode: '0644'
         - name: Extract Lazygit
           ansible.builtin.unarchive:
             src: /tmp/lazygit.tar.gz
             dest: /tmp/
+            include:
+              - lazygit
             remote_src: yes
         - name: Install Lazygit
           become: yes
@@ -851,8 +859,7 @@
 
       when:
         - is_linux
-        - lazygit_installed.stat is defined
-        - not lazygit_installed.stat.exists
+        - ('version=' ~ lazygit_version ~ ',') not in (lazygit_installed_version.stdout | default(''))
       ignore_errors: true  # optional tool; network download
       tags:
         - light
