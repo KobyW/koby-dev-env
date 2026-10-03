@@ -154,12 +154,18 @@ ssh-agent-add() {
 alias ssa=ssh-agent-add
 
 ##### Send one or more SSH key to other server(s) ####
+# Copies the selected key files into ~/.ssh/ on each target server with scp.
+# Passphrases are never asked for here: load the login key into ssh-agent
+# first (`ssa`) so scp can authenticate without prompting for every copy.
 function sendsshkeys() {
     local default_path="$HOME/.ssh"
-    local keys_dir
-    local selected_keys=()
-    local target_servers=()
-    local ssh_passphrase=""
+    local keys_dir use_default choice server use_key use_default_key key_name key_path
+    local add_another key confirm i
+    local -a selected_keys target_hosts target_identities to_send scp_cmd
+
+    if ! ssh-add -l &>/dev/null; then
+        echo -e "${YELLOW}No keys loaded in ssh-agent. If your login key has a passphrase, run 'ssa' first (otherwise scp asks for it on every copy).${NC}"
+    fi
 
     # Ask user for the source path
     echo -n "Do you want to use the default source path ($default_path)? (y/n): "
@@ -172,13 +178,14 @@ function sendsshkeys() {
     fi
 
     # Function to list keys in the directory
-    list_keys() {
+    _sendsshkeys_list_keys() {
         echo "Available keys in $keys_dir:"
         ls "$keys_dir"
     }
 
     # Function to add keys manually
-    add_keys_manually() {
+    _sendsshkeys_add_manually() {
+        local key done
         while true; do
             echo -n "Enter the SSH key to send: "
             read key
@@ -190,10 +197,12 @@ function sendsshkeys() {
     }
 
     # Function to add keys using grep filter
-    add_keys_with_grep() {
+    _sendsshkeys_add_with_grep() {
+        local pattern confirm key
+        local -a filtered_keys
         echo -n "Enter the grep pattern to filter keys: "
         read pattern
-        local filtered_keys=($(ls "$keys_dir" | grep "$pattern"))
+        filtered_keys=(${(f)"$(command ls -1 "$keys_dir" | grep -- "$pattern")"})
         echo "Filtered keys:"
         printf "%s\n" "${filtered_keys[@]}"
         echo -n "Is this list correct? (y/n): "
@@ -206,18 +215,18 @@ function sendsshkeys() {
     }
 
     # Function to list selected keys
-    list_selected_keys() {
+    _sendsshkeys_list_selected() {
         echo "Selected keys to send:"
         printf "%s\n" "${selected_keys[@]}"
     }
 
-    # Function to remove selected keys using Vim
-    remove_selected_keys() {
+    # Function to remove selected keys using an editor (delete lines to drop keys)
+    _sendsshkeys_remove_selected() {
         local temp_file=$(mktemp)
         printf "%s\n" "${selected_keys[@]}" > "$temp_file"
-        vim "$temp_file"
-        selected_keys=($(cat "$temp_file"))
-        rm "$temp_file"
+        ${EDITOR:-vim} "$temp_file"
+        selected_keys=(${(f)"$(<"$temp_file")"})
+        rm -f "$temp_file"
     }
 
     # Main menu
@@ -233,83 +242,80 @@ function sendsshkeys() {
         read choice
 
         case $choice in
-            1) add_keys_manually ;;
-            2) add_keys_with_grep ;;
-            3) list_selected_keys ;;
-            4) remove_selected_keys ;;
-            5) list_keys ;;
+            1) _sendsshkeys_add_manually ;;
+            2) _sendsshkeys_add_with_grep ;;
+            3) _sendsshkeys_list_selected ;;
+            4) _sendsshkeys_remove_selected ;;
+            5) _sendsshkeys_list_keys ;;
             6) break ;;
             *) echo "Invalid option, please try again." ;;
         esac
     done
+    unfunction _sendsshkeys_list_keys _sendsshkeys_add_manually _sendsshkeys_add_with_grep \
+        _sendsshkeys_list_selected _sendsshkeys_remove_selected
+
+    # Anything that is not a .pub file is probably a PRIVATE key: make the
+    # user confirm each one explicitly.
+    for key in "${selected_keys[@]}"; do
+        if [[ ! -f "$key" ]]; then
+            echo -e "${RED}Skipping $key: no such file.${NC}"
+            continue
+        fi
+        if [[ "$key" != *.pub ]]; then
+            echo -e "${RED}WARNING: $key is not a .pub file and may be a PRIVATE key.${NC}"
+            echo -e "${RED}Copying private keys to other machines is rarely what you want; prefer a separate key per machine.${NC}"
+            echo -n "Type 'yes' to send it anyway: "
+            read confirm
+            if [[ "$confirm" != "yes" ]]; then
+                echo "Skipping $key."
+                continue
+            fi
+        fi
+        to_send+=("$key")
+    done
+    if (( ${#to_send} == 0 )); then
+        echo "No keys to send."
+        return 1
+    fi
 
     # Target server(s) step
     while true; do
-        echo "Selected keys to send:"
-        printf "%s\n" "${selected_keys[@]}"
+        echo "Keys to send:"
+        printf "%s\n" "${to_send[@]}"
         echo -n "Enter the target server SSH address (user@domain.com): "
         read server
-        server=$(echo "$server" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+        server="${server//[[:space:]]/}"
         echo -n "Do you need to specify an SSH key to use? (y/n): "
         read use_key
+        key_path=""
         if [[ "$use_key" == "y" ]]; then
             echo -n "Do you want to use the default path ($default_path)? (y/n): "
             read use_default_key
             if [[ "$use_default_key" == "y" ]]; then
                 echo -n "Enter the key name: "
                 read key_name
-                target_servers+=("$server -i $default_path/$key_name")
+                key_path="$default_path/$key_name"
             else
                 echo -n "Enter the full path to the SSH key: "
                 read key_path
-                target_servers+=("$server -i $key_path")
             fi
-        else
-            target_servers+=("$server")
         fi
+        target_hosts+=("$server")
+        target_identities+=("$key_path")
         echo -n "Do you want to add another server? (y/n): "
         read add_another
         [[ "$add_another" == "n" ]] && break
     done
 
-    # Ask for SSH key passphrase if necessary
-    echo -n "Enter SSH key passphrase (leave blank if not needed): "
-    read -s ssh_passphrase
-    echo
-
     # Deploy keys to target servers using scp
-    for server in "${target_servers[@]}"; do
-        for key in "${selected_keys[@]}"; do
-            echo "Deploying $key to $server"
-            if [[ -n "$ssh_passphrase" ]]; then
-                if [[ "$server" == *"-i"* ]]; then
-                    local ssh_key="${server#*-i }"
-                    local ssh_server="${server%-i*}"
-                    ssh_server=$(echo "$ssh_server" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-                    local scp_command="$HOME/koby-dev-env/util/ssh/ssh_with_passphrase.exp \"$ssh_passphrase\" \"$ssh_key\" \"$key\" \"$ssh_server:~/.ssh/\""
-                    echo "Running command: $scp_command"
-                    eval $scp_command
-                else
-                    server=$(echo "$server" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-                    local scp_command="$HOME/koby-dev-env/util/ssh/ssh_with_passphrase.exp \"$ssh_passphrase\" \"\" \"$key\" \"$server:~/.ssh/\""
-                    echo "Running command: $scp_command"
-                    eval $scp_command
-                fi
-            else
-                if [[ "$server" == *"-i"* ]]; then
-                    local ssh_key="${server#*-i }"
-                    local ssh_server="${server%-i*}"
-                    ssh_server=$(echo "$ssh_server" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-                    local scp_command="scp -i \"$ssh_key\" \"$key\" \"$ssh_server:~/.ssh/\""
-                    echo "Running command: $scp_command"
-                    eval $scp_command
-                else
-                    server=$(echo "$server" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-                    local scp_command="scp \"$key\" \"$server:~/.ssh/\""
-                    echo "Running command: $scp_command"
-                    eval $scp_command
-                fi
-            fi
+    for i in {1..${#target_hosts}}; do
+        for key in "${to_send[@]}"; do
+            scp_cmd=(scp)
+            [[ -n "${target_identities[i]}" ]] && scp_cmd+=(-i "${target_identities[i]}")
+            scp_cmd+=(-- "$key" "${target_hosts[i]}:~/.ssh/")
+            echo "Deploying $key to ${target_hosts[i]}"
+            echo "Running command: ${(q-)scp_cmd[@]}"
+            "${scp_cmd[@]}"
         done
     done
 }
