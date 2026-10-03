@@ -286,8 +286,12 @@ if [[ "$INTERACTIVE" == true ]]; then
     log_info "Selected ${#DIRS[@]} directories"
 fi
 
-# Check if session name is taken
-if tmux has-session -t "$SESSION_NAME" 2>/dev/null; then
+# tmux turns '.' and ':' in session names into '_'; do it up front so the
+# name we check and print matches the session that gets created
+SESSION_NAME="${SESSION_NAME//[.:]/_}"
+
+# Check if session name is taken ('=' = exact match, not prefix)
+if tmux has-session -t "=$SESSION_NAME" 2>/dev/null; then
     if [[ "$SESSION_NAME_SET" == true ]]; then
         # User explicitly specified this name - exit with error
         log_error "Session '$SESSION_NAME' already exists."
@@ -296,9 +300,10 @@ if tmux has-session -t "$SESSION_NAME" 2>/dev/null; then
 
     # Default name taken - try fallback
     FALLBACK_NAME="$(basename "$BASE_DIR")"
+    FALLBACK_NAME="${FALLBACK_NAME//[.:]/_}"
     log_warn "Session '$SESSION_NAME' already exists, trying '$FALLBACK_NAME'"
 
-    if tmux has-session -t "$FALLBACK_NAME" 2>/dev/null; then
+    if tmux has-session -t "=$FALLBACK_NAME" 2>/dev/null; then
         log_error "Session '$FALLBACK_NAME' also exists. Please close existing sessions or use -s to specify a different name."
         exit 1
     fi
@@ -335,54 +340,51 @@ if [[ "$DRY_RUN" == true ]]; then
     exit 0
 fi
 
-# Get tmux base indices (respect user's config)
-PANE_BASE=$(tmux show-options -gv pane-base-index 2>/dev/null || echo 0)
-WINDOW_BASE=$(tmux show-options -gv base-index 2>/dev/null || echo 0)
+# Targets use tmux ids ($session / @window / %pane) instead of
+# "session:name.index", which breaks on directory names containing '.' or ':'
+# and depends on base-index / pane-base-index.
+
+# Split a window's single pane into the 3-pane layout and run the commands
+setup_panes() {
+    local dir="$1"
+    local pane_top="$2"
+    local pane_bl pane_br
+
+    # top / bottom
+    pane_bl=$(tmux split-window -P -F '#{pane_id}' -t "$pane_top" -v -c "$dir")
+    # bottom-left | bottom-right
+    pane_br=$(tmux split-window -P -F '#{pane_id}' -t "$pane_bl" -h -c "$dir")
+
+    if [[ -n "$TOP_CMD" ]]; then
+        tmux send-keys -t "$pane_top" "$TOP_CMD" Enter
+    fi
+
+    if [[ -n "$BOTTOM_LEFT_CMD" ]]; then
+        tmux send-keys -t "$pane_bl" "$BOTTOM_LEFT_CMD" Enter
+    fi
+
+    if [[ -n "$BOTTOM_RIGHT_CMD" ]]; then
+        tmux send-keys -t "$pane_br" "$BOTTOM_RIGHT_CMD" Enter
+    fi
+
+    # Select top pane as active
+    tmux select-pane -t "$pane_top"
+}
 
 # Create the session with first directory
 FIRST_DIR="${DIRS[0]}"
 FIRST_NAME="$(basename "$FIRST_DIR")"
 
 log_info "Creating session with first window: $FIRST_NAME"
-tmux new-session -d -s "$SESSION_NAME" -n "$FIRST_NAME" -c "$FIRST_DIR"
+TMUX_IDS=$(tmux new-session -d -P -F '#{session_id} #{window_id} #{pane_id}' \
+    -s "$SESSION_NAME" -n "$FIRST_NAME" -c "$FIRST_DIR") || TMUX_IDS=""
+read -r SESSION_ID FIRST_WINDOW_ID FIRST_PANE_ID <<< "$TMUX_IDS"
+if [[ -z "$FIRST_PANE_ID" ]]; then
+    log_error "Failed to create tmux session '$SESSION_NAME'"
+    exit 1
+fi
 
-# Function to setup panes in current window
-setup_panes() {
-    local dir="$1"
-    local window="$2"
-
-    # Calculate pane indices based on configured base
-    local pane_top=$PANE_BASE
-    local pane_bl=$((PANE_BASE + 1))
-    local pane_br=$((PANE_BASE + 2))
-
-    # Split horizontally (creates bottom pane)
-    tmux split-window -t "$SESSION_NAME:$window" -v -c "$dir"
-
-    # Split bottom pane vertically (creates bottom-right)
-    tmux split-window -t "$SESSION_NAME:$window.$pane_bl" -h -c "$dir"
-
-    # Run commands if specified
-    # pane_top = top, pane_bl = bottom-left, pane_br = bottom-right
-
-    if [[ -n "$TOP_CMD" ]]; then
-        tmux send-keys -t "$SESSION_NAME:$window.$pane_top" "$TOP_CMD" Enter
-    fi
-
-    if [[ -n "$BOTTOM_LEFT_CMD" ]]; then
-        tmux send-keys -t "$SESSION_NAME:$window.$pane_bl" "$BOTTOM_LEFT_CMD" Enter
-    fi
-
-    if [[ -n "$BOTTOM_RIGHT_CMD" ]]; then
-        tmux send-keys -t "$SESSION_NAME:$window.$pane_br" "$BOTTOM_RIGHT_CMD" Enter
-    fi
-
-    # Select top pane as active
-    tmux select-pane -t "$SESSION_NAME:$window.$pane_top"
-}
-
-# Setup panes for first window
-setup_panes "$FIRST_DIR" "$FIRST_NAME"
+setup_panes "$FIRST_DIR" "$FIRST_PANE_ID"
 log_success "Created window: $FIRST_NAME"
 
 # Create remaining windows
@@ -390,13 +392,13 @@ for ((i = 1; i < ${#DIRS[@]}; i++)); do
     dir="${DIRS[$i]}"
     dir_name="$(basename "$dir")"
 
-    tmux new-window -t "$SESSION_NAME" -n "$dir_name" -c "$dir"
-    setup_panes "$dir" "$dir_name"
+    pane_id=$(tmux new-window -P -F '#{pane_id}' -t "$SESSION_ID:" -n "$dir_name" -c "$dir")
+    setup_panes "$dir" "$pane_id"
     log_success "Created window: $dir_name"
 done
 
 # Select first window
-tmux select-window -t "$SESSION_NAME:$WINDOW_BASE"
+tmux select-window -t "$FIRST_WINDOW_ID"
 
 log_success "Session '$SESSION_NAME' created with ${#DIRS[@]} windows"
 echo ""
@@ -408,5 +410,5 @@ echo ""
 if [[ $REPLY =~ ^[Nn]$ ]]; then
     log_info "Session created in background. Attach with: tmux attach -t $SESSION_NAME"
 else
-    exec tmux attach -t "$SESSION_NAME"
+    exec tmux attach -t "$SESSION_ID"
 fi
