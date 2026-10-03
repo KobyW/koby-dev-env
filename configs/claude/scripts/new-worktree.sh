@@ -2,14 +2,21 @@
 # new-worktree.sh - Create a git worktree with a full tmux dev environment
 #
 # Layout per window (2x2):
-# ┌──────────────────┬──────────────────┐
-# │  cdsp / claude   │    lazygit       │
-# │  (or shell)      │    (or shell)    │
-# ├──────────────────┼──────────────────┤
-# │  pnpm dev        │  npx convex dev  │
-# │  -H 0.0.0.0     │  (or shell)      │
-# │  -p <port>       │                  │
-# └──────────────────┴──────────────────┘
+# ┌──────────────────────┬──────────────────┐
+# │  cdsp / claude       │    lazygit       │
+# │  (or shell)          │    (or shell)    │
+# ├──────────────────────┼──────────────────┤
+# │  <pm> dev            │  npx convex dev  │
+# │  --hostname 0.0.0.0  │  (or shell)      │
+# │  --port <port>       │                  │
+# └──────────────────────┴──────────────────┘
+#
+# The dev server binds 0.0.0.0 so it is reachable from the LAN. Flags follow
+# the dev script: vite gets `--host 0.0.0.0 --port`, anything else (Next.js)
+# gets `--hostname 0.0.0.0 --port`.
+#
+# Branch names may contain `/` (feature/x); the worktree directory replaces
+# `/` with `-` (../feature-x) while the branch keeps its name.
 
 set -e
 
@@ -39,7 +46,8 @@ Usage: $(basename "$0") <name> [source-dir] [OPTIONS]
 Create a git worktree with a full tmux dev environment.
 
 ARGUMENTS:
-    name                Worktree/branch name (required)
+    name                Branch name (required); also the worktree dir name
+                        with '/' replaced by '-' (feature/x -> ../feature-x)
     source-dir          Source repo directory (default: pwd)
 
 OPTIONS:
@@ -101,10 +109,18 @@ if ! git -C "$SOURCE_DIR" rev-parse --is-inside-work-tree &>/dev/null; then
     exit 1
 fi
 
-# Resolve git root and worktree path
+# Validate branch name
+if ! git check-ref-format --branch "$WORKTREE_NAME" &>/dev/null; then
+    log_error "'$WORKTREE_NAME' is not a valid branch name"
+    exit 1
+fi
+
+# Resolve git root and worktree path (keep the worktree a sibling of the repo:
+# feature/x would otherwise create a nested feature/ directory)
 GIT_ROOT="$(git -C "$SOURCE_DIR" rev-parse --show-toplevel)"
 REPO_PARENT="$(dirname "$GIT_ROOT")"
-WORKTREE_PATH="$REPO_PARENT/$WORKTREE_NAME"
+WORKTREE_DIR_NAME="${WORKTREE_NAME//\//-}"
+WORKTREE_PATH="$REPO_PARENT/$WORKTREE_DIR_NAME"
 
 # Check if worktree path already exists
 if [[ -d "$WORKTREE_PATH" ]]; then
@@ -129,27 +145,24 @@ detect_pkg_manager() {
     fi
 }
 
-# Detect base dev port from package.json
-detect_base_port() {
+# Read the "dev" script from package.json (jq if available, sed fallback;
+# both portable to macOS/BSD)
+read_dev_script() {
     local pkg="$GIT_ROOT/package.json"
-    if [[ ! -f "$pkg" ]]; then
-        echo "3000"
-        return
-    fi
-
-    # Try to extract port from dev script
-    local dev_script
-    dev_script=$(grep -oP '"dev"\s*:\s*"[^"]*"' "$pkg" 2>/dev/null | head -1)
-
-    # Look for --port or -p flag
-    local port
-    port=$(echo "$dev_script" | grep -oP '(?:--port|-p)\s+(\d+)' | grep -oP '\d+' | head -1)
-
-    if [[ -n "$port" ]]; then
-        echo "$port"
+    [[ -f "$pkg" ]] || return 0
+    if has_cmd jq; then
+        jq -r '.scripts.dev // empty' "$pkg" 2>/dev/null
     else
-        echo "3000"
+        sed -nE 's/.*"dev"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p' "$pkg" | head -1
     fi
+}
+
+# Detect base dev port from the dev script's --port/-p flag
+detect_base_port() {
+    local port
+    port=$(printf '%s\n' "$DEV_SCRIPT" \
+        | sed -nE 's/.*(--port|-p)[=[:space:]]+([0-9]+).*/\2/p' | head -1)
+    echo "${port:-3000}"
 }
 
 # Find a free port starting from base
@@ -169,6 +182,18 @@ find_free_port() {
     echo "$port"
 }
 
+# Primary LAN IPv4 address (Linux / macOS), empty if unknown
+lan_ip() {
+    local ip=""
+    if has_cmd ipconfig; then
+        ip=$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null)
+    fi
+    if [[ -z "$ip" ]] && hostname -I &>/dev/null; then
+        ip=$(hostname -I 2>/dev/null | awk '{print $1}')
+    fi
+    echo "$ip"
+}
+
 # Detect if convex is used
 has_convex() {
     [[ -d "$GIT_ROOT/convex" ]]
@@ -179,7 +204,18 @@ has_cmd() {
     command -v "$1" &>/dev/null
 }
 
+# cdsp is a zsh alias (not on PATH), so ask an interactive zsh. Panes run the
+# login shell, so this only applies when that shell is zsh.
+has_zsh_alias() {
+    [[ "$(basename "${SHELL:-}")" == "zsh" ]] || return 1
+    has_cmd zsh || return 1
+    local to=()
+    has_cmd timeout && to=(timeout 10)
+    "${to[@]}" zsh -ic "whence -w $1" </dev/null &>/dev/null
+}
+
 PKG_MANAGER=$(detect_pkg_manager)
+DEV_SCRIPT=$(read_dev_script)
 BASE_PORT=$(detect_base_port)
 FREE_PORT=$(find_free_port "$BASE_PORT")
 
@@ -189,7 +225,15 @@ build_dev_cmd() {
         echo ""
         return
     fi
-    echo "$PKG_MANAGER dev --hostname 0.0.0.0 --port $FREE_PORT"
+    local flags="--hostname 0.0.0.0 --port $FREE_PORT"  # Next.js (default)
+    if [[ "$DEV_SCRIPT" =~ (^|[^[:alnum:]_-])vite([^[:alnum:]_-]|$) ]]; then
+        flags="--host 0.0.0.0 --port $FREE_PORT"
+    fi
+    if [[ "$PKG_MANAGER" == "npm" ]]; then
+        echo "npm run dev -- $flags"  # npm has no `dev` shorthand
+    else
+        echo "$PKG_MANAGER dev $flags"
+    fi
 }
 
 build_secondary_cmd() {
@@ -201,7 +245,7 @@ build_secondary_cmd() {
 }
 
 build_claude_cmd() {
-    if has_cmd cdsp; then
+    if has_cmd claude && has_zsh_alias cdsp; then
         echo "cdsp"
     elif has_cmd claude; then
         echo "claude"
@@ -247,7 +291,7 @@ echo ""
 if [[ "$DRY_RUN" == true ]]; then
     log_dry "Would create worktree at $WORKTREE_PATH"
     log_dry "Would copy env files from $GIT_ROOT"
-    log_dry "Would run '$PKG_MANAGER install' in worktree"
+    [[ -n "$PKG_MANAGER" ]] && log_dry "Would run '$PKG_MANAGER install' in worktree"
     log_dry "Would create/add window '$WORKTREE_NAME' in tmux session '$SESSION_NAME'"
     exit 0
 fi
@@ -299,67 +343,58 @@ fi
 
 log_info "Setting up tmux environment..."
 
-# Get tmux base indices (respect user's config)
-PANE_BASE=$(tmux show-options -gv pane-base-index 2>/dev/null || echo 0)
-WINDOW_BASE=$(tmux show-options -gv base-index 2>/dev/null || echo 0)
-
-# Create session or add window
-if tmux has-session -t "$SESSION_NAME" 2>/dev/null; then
+# Targets use tmux ids (@window / %pane) rather than "session:name.index",
+# which breaks when the name contains '.' or ':' and depends on base-index.
+if tmux has-session -t "=$SESSION_NAME" 2>/dev/null; then
     log_info "Adding window to existing session '$SESSION_NAME'"
-    tmux new-window -t "$SESSION_NAME" -n "$WORKTREE_NAME" -c "$WORKTREE_PATH"
+    TMUX_IDS=$(tmux new-window -P -F '#{window_id} #{pane_id}' \
+        -t "=$SESSION_NAME:" -n "$WORKTREE_NAME" -c "$WORKTREE_PATH") || TMUX_IDS=""
 else
     log_info "Creating new tmux session '$SESSION_NAME'"
-    tmux new-session -d -s "$SESSION_NAME" -n "$WORKTREE_NAME" -c "$WORKTREE_PATH"
+    TMUX_IDS=$(tmux new-session -d -P -F '#{window_id} #{pane_id}' \
+        -s "$SESSION_NAME" -n "$WORKTREE_NAME" -c "$WORKTREE_PATH") || TMUX_IDS=""
+fi
+read -r WINDOW_ID PANE_TL <<< "$TMUX_IDS"
+
+if [[ -z "$WINDOW_ID" || -z "$PANE_TL" ]]; then
+    log_error "Failed to create tmux window (worktree is at $WORKTREE_PATH)"
+    exit 1
 fi
 
 # Setup 2x2 pane layout
 setup_panes() {
     local dir="$1"
-    local window="$2"
-    local target="$SESSION_NAME:$window"
-    local pb=$PANE_BASE
+    local pane_tr pane_bl pane_br
 
-    # Starting state: 1 pane (index $pb) = full window
-    #
-    # Step 1: split horizontally → left | right
-    #   pane $pb = left,  pane $((pb+1)) = right
-    tmux split-window -t "$target.$pb" -h -c "$dir"
+    # left | right
+    pane_tr=$(tmux split-window -P -F '#{pane_id}' -t "$PANE_TL" -h -c "$dir")
+    # top-left / bottom-left
+    pane_bl=$(tmux split-window -P -F '#{pane_id}' -t "$PANE_TL" -v -c "$dir")
+    # top-right / bottom-right
+    pane_br=$(tmux split-window -P -F '#{pane_id}' -t "$pane_tr" -v -c "$dir")
 
-    # Step 2: split left pane vertically → top-left / bottom-left
-    #   pane $pb = top-left,  pane $((pb+1)) = bottom-left,  pane $((pb+2)) = right (shifted)
-    tmux split-window -t "$target.$pb" -v -c "$dir"
+    # ┌────┬────┐
+    # │ TL │ TR │
+    # ├────┼────┤
+    # │ BL │ BR │
+    # └────┴────┘
+    [[ -n "$CMD_TOP_LEFT" ]]     && tmux send-keys -t "$PANE_TL" "$CMD_TOP_LEFT" Enter
+    [[ -n "$CMD_BOTTOM_LEFT" ]]  && tmux send-keys -t "$pane_bl" "$CMD_BOTTOM_LEFT" Enter
+    [[ -n "$CMD_TOP_RIGHT" ]]    && tmux send-keys -t "$pane_tr" "$CMD_TOP_RIGHT" Enter
+    [[ -n "$CMD_BOTTOM_RIGHT" ]] && tmux send-keys -t "$pane_br" "$CMD_BOTTOM_RIGHT" Enter
 
-    # Step 3: split right pane (now index pb+2) vertically → top-right / bottom-right
-    #   pane $pb   = top-left
-    #   pane $pb+1 = bottom-left
-    #   pane $pb+2 = top-right
-    #   pane $pb+3 = bottom-right
-    tmux split-window -t "$target.$((pb + 2))" -v -c "$dir"
-
-    # Final layout:
-    # ┌────────┬────────┐
-    # │ pb+0   │ pb+2   │
-    # │ TL     │ TR     │
-    # ├────────┼────────┤
-    # │ pb+1   │ pb+3   │
-    # │ BL     │ BR     │
-    # └────────┴────────┘
-
-    # Send commands to each pane
-    [[ -n "$CMD_TOP_LEFT" ]]     && tmux send-keys -t "$target.$((pb + 0))" "$CMD_TOP_LEFT" Enter
-    [[ -n "$CMD_BOTTOM_LEFT" ]]  && tmux send-keys -t "$target.$((pb + 1))" "$CMD_BOTTOM_LEFT" Enter
-    [[ -n "$CMD_TOP_RIGHT" ]]    && tmux send-keys -t "$target.$((pb + 2))" "$CMD_TOP_RIGHT" Enter
-    [[ -n "$CMD_BOTTOM_RIGHT" ]] && tmux send-keys -t "$target.$((pb + 3))" "$CMD_BOTTOM_RIGHT" Enter
-
-    # Select top-left pane as active
-    tmux select-pane -t "$target.$((pb + 0))"
+    tmux select-pane -t "$PANE_TL"
 }
 
-setup_panes "$WORKTREE_PATH" "$WORKTREE_NAME"
+setup_panes "$WORKTREE_PATH"
 
 log_success "Tmux window '$WORKTREE_NAME' ready in session '$SESSION_NAME'"
 echo ""
 echo "  Worktree: $WORKTREE_PATH"
-echo "  Dev URL:  http://0.0.0.0:$FREE_PORT"
+if [[ -n "$PKG_MANAGER" ]]; then
+    echo "  Dev URL:  http://localhost:$FREE_PORT"
+    LAN_IP=$(lan_ip)
+    [[ -n "$LAN_IP" ]] && echo "            http://$LAN_IP:$FREE_PORT (LAN)"
+fi
 echo ""
 echo "  Attach with: tmux attach -t $SESSION_NAME"
