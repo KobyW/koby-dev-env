@@ -1,5 +1,5 @@
 ---
-# Run remotely via: ansible-playbook -i <inventory> deploy.yml --extra-vars "@/creds/<vault>.yml" --ask-vault-pass --private-key=<private-key-path>
+# Run remotely via: ansible-playbook -i <inventory> deploy.yml --extra-vars "@creds/<vault>.yml" --ask-vault-pass --private-key=<private-key-path>
 # Run locally via: ansible-playbook deploy.yml -i localhost, --connection=local --ask-become-pass
 # Or use helper script: ./deploy-local.sh
 #
@@ -22,12 +22,16 @@
 #   - macOS: ansible-galaxy collection install -r requirements.yml
 #
 # Error handling: a failed task aborts the run for that host. Only optional,
-# best-effort third-party installers (pfetch, lazydocker, lazygit, cargo) set
-# ignore_errors; their failures show as 'ignored' in the play recap.
+# best-effort third-party installers (pfetch, lazydocker, lazygit, cargo,
+# docker-compose-v2) set ignore_errors; their failures show as 'ignored' in
+# the play recap.
 #
 # Connection: ansible_user / ansible_connection defaults live in
 # roles/connection_defaults/defaults/main.yml (lowest precedence, so inventory
-# values win). Vault creds may supply vault_ansible_user and vault_sudo_pass.
+# values win). Vault creds may supply vault_ansible_user and vault_sudo_pass
+# (template: examples/creds.example.yml).
+#
+# Testing: ./test.sh runs this playbook against a disposable Docker container.
 - name: Setup Development Environment
   hosts: all
   gather_facts: yes
