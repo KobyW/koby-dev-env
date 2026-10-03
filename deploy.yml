@@ -125,6 +125,17 @@
 
 
     ### REQUIRED START ###
+    # Fresh Debian/Ubuntu hosts and containers ship without package lists, so
+    # installs would fail now that errors are no longer ignored play-wide.
+    - name: Refresh apt package index (Debian/Ubuntu)
+      become: yes
+      ansible.builtin.apt:
+        update_cache: yes
+        cache_valid_time: 3600
+      when: is_linux and ansible_pkg_mgr == 'apt'
+      tags:
+        - always
+
     - name: Install base packages (Linux)
       become: yes
       ansible.builtin.package:
