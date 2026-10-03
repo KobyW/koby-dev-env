@@ -144,9 +144,10 @@ if [[ -n "$WSL_DISTRO_NAME" ]]; then
   alias explore='explorer.exe .'
 fi
 alias ssh-agent-start='echo "eval \"\$(ssh-agent -s)\""; eval "$(ssh-agent -s)"'
-if [[ "$(uname)" == "Darwin" ]]; then
+# Debian/Ubuntu ship bat as "batcat"; skip the alias if neither is installed.
+if (( $+commands[bat] )); then
   alias cat="bat --style=plain"
-else
+elif (( $+commands[batcat] )); then
   alias cat="batcat --style=plain"
 fi
 alias nvim-edit="nvim ~/.config/nvim/init.lua"
