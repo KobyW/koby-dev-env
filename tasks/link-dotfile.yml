@@ -1,0 +1,38 @@
+---
+# Link one repo-managed dotfile (file or directory) into place.
+#
+# Expects `dotfile`, an entry of the `dotfiles` var in deploy.yml:
+#   src:  path relative to repo_dir
+#   dest: absolute path on the target
+#
+# Whatever real file or directory sits at dest is moved to
+# <dest>.bak-<timestamp> first. A symlink at dest (normally our own link from
+# a previous run) is replaced without a backup, so re-runs never pile up
+# backups.
+#
+# Imported statically (import_tasks) once per dotfile so each call site keeps
+# its own tags and shows up in --list-tasks.
+- name: Check existing {{ dotfile.dest }}
+  ansible.builtin.stat:
+    path: "{{ dotfile.dest }}"
+  register: dotfile_stat
+
+- name: Back up existing {{ dotfile.dest }} (only if it is not a symlink)
+  ansible.builtin.command:
+    argv:
+      - mv
+      - "{{ dotfile.dest }}"
+      - "{{ dotfile.dest }}.bak-{{ backup_suffix }}"
+  when: dotfile_stat.stat.exists and not dotfile_stat.stat.islnk
+
+- name: Ensure parent directory of {{ dotfile.dest }} exists
+  ansible.builtin.file:
+    path: "{{ dotfile.dest | dirname }}"
+    state: directory
+
+- name: Link {{ dotfile.dest }} to the repo
+  ansible.builtin.file:
+    src: "{{ repo_dir }}/{{ dotfile.src }}"
+    dest: "{{ dotfile.dest }}"
+    state: link
+    force: yes

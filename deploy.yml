@@ -49,6 +49,22 @@
     lazygit_version: "0.65.1"
     lazygit_arch: "{{ 'arm64' if ansible_architecture in ['aarch64', 'arm64'] else 'x86_64' }}"
 
+    # Repo-managed dotfiles linked by tasks/link-dotfile.yml (src is relative
+    # to repo_dir). Each is imported where it belongs, with its own tags.
+    dotfiles:
+      zshrc:
+        src: configs/zshrc
+        dest: "{{ home_dir }}/.zshrc"
+      p10k:
+        src: configs/p10k.zsh
+        dest: "{{ home_dir }}/.p10k.zsh"
+      nvim:
+        src: configs/nvim
+        dest: "{{ home_dir }}/.config/nvim"
+      tmux:
+        src: configs/tmux.conf
+        dest: "{{ home_dir }}/.tmux.conf"
+
     # Suffix for one-time config backups so repeated runs never overwrite them
     backup_suffix: "{{ ansible_date_time.iso8601_basic_short }}"
 
@@ -312,28 +328,10 @@
         - zsh
         - zsh-autosuggestions
 
-    - name: Copy .zshrc to home directory
-      block:
-
-        - name: Check existing .zshrc
-          ansible.builtin.stat:
-            path: "{{ home_dir }}/.zshrc"
-          register: zshrc_stat
-
-        - name: Backup existing .zshrc (only if it is a real file, not our symlink)
-          ansible.builtin.copy:
-            src: "{{ home_dir }}/.zshrc"
-            dest: "{{ home_dir }}/.zshrc.bak-{{ backup_suffix }}"
-            remote_src: yes
-          when: zshrc_stat.stat.exists and not zshrc_stat.stat.islnk
-
-        - name: Link .zshrc
-          ansible.builtin.file:
-            src: "{{ repo_dir }}/configs/zshrc"
-            dest: "{{ home_dir }}/.zshrc"
-            state: link
-            force: yes
-
+    - name: Link .zshrc
+      ansible.builtin.import_tasks: tasks/link-dotfile.yml
+      vars:
+        dotfile: "{{ dotfiles.zshrc }}"
       tags:
         - light
         - zsh
@@ -388,34 +386,19 @@
 
 
     ### P10k START ###
-    - name: Install P10K
-      block:
+    - name: Clone Powerlevel10k repository
+      ansible.builtin.git:
+        repo: 'https://github.com/romkatv/powerlevel10k.git'
+        dest: "{{ home_dir }}/powerlevel10k"
+        depth: 1
+      tags:
+        - light
+        - p10k
 
-        - name: Clone Powerlevel10k repository
-          ansible.builtin.git:
-            repo: 'https://github.com/romkatv/powerlevel10k.git'
-            dest: "{{ home_dir }}/powerlevel10k"
-            depth: 1
-
-        - name: Check existing p10k.zsh
-          ansible.builtin.stat:
-            path: "{{ home_dir }}/.p10k.zsh"
-          register: p10k_stat
-
-        - name: Backup existing p10k.zsh (only if it is a real file, not our symlink)
-          ansible.builtin.copy:
-            src: "{{ home_dir }}/.p10k.zsh"
-            dest: "{{ home_dir }}/.p10k.zsh.bak-{{ backup_suffix }}"
-            remote_src: yes
-          when: p10k_stat.stat.exists and not p10k_stat.stat.islnk
-
-        - name: Link p10k.zsh
-          ansible.builtin.file:
-            src: "{{ repo_dir }}/configs/p10k.zsh"
-            dest: "{{ home_dir }}/.p10k.zsh"
-            state: link
-            force: yes
-
+    - name: Link p10k.zsh
+      ansible.builtin.import_tasks: tasks/link-dotfile.yml
+      vars:
+        dotfile: "{{ dotfiles.p10k }}"
       tags:
         - light
         - p10k
@@ -569,43 +552,10 @@
 
 
     ### NEOVIM CONFIG START ###
-    - name: Check existing ~/.config/nvim
-      ansible.builtin.stat:
-        path: "{{ home_dir }}/.config/nvim"
-      register: nvim_cfg_stat
-      tags:
-        - light
-        - neovim
-        - nvim-config
-
-    - name: Back up existing ~/.config/nvim (only if it is not our symlink)
-      ansible.builtin.command:
-        argv:
-          - mv
-          - "{{ home_dir }}/.config/nvim"
-          - "{{ home_dir }}/.config/nvim.bak-{{ backup_suffix }}"
-      when: nvim_cfg_stat.stat.exists and not nvim_cfg_stat.stat.islnk
-      tags:
-        - light
-        - neovim
-        - nvim-config
-
-    - name: Ensure ~/.config exists
-      ansible.builtin.file:
-        path: "{{ home_dir }}/.config"
-        state: directory
-        mode: '0755'
-      tags:
-        - light
-        - neovim
-        - nvim-config
-
-    - name: Link ~/.config/nvim to repo config
-      ansible.builtin.file:
-        src: "{{ repo_dir }}/configs/nvim"
-        dest: "{{ home_dir }}/.config/nvim"
-        state: link
-        force: yes
+    - name: Link ~/.config/nvim
+      ansible.builtin.import_tasks: tasks/link-dotfile.yml
+      vars:
+        dotfile: "{{ dotfiles.nvim }}"
       tags:
         - light
         - neovim
@@ -624,24 +574,10 @@
         - tmux
         - tpm
 
-    - name: Copy .tmux.conf to home directory
-      block:
-        - name: Check existing .tmux.conf
-          ansible.builtin.stat:
-            path: "{{ home_dir }}/.tmux.conf"
-          register: tmux_conf_stat
-        - name: Backup existing .tmux.conf (only if it is a real file, not our symlink)
-          ansible.builtin.copy:
-            src: "{{ home_dir }}/.tmux.conf"
-            dest: "{{ home_dir }}/.tmux.conf.bak-{{ backup_suffix }}"
-            remote_src: yes
-          when: tmux_conf_stat.stat.exists and not tmux_conf_stat.stat.islnk
-        - name: Link .tmux.conf
-          ansible.builtin.file:
-            src: "{{ repo_dir }}/configs/tmux.conf"
-            dest: "{{ home_dir }}/.tmux.conf"
-            state: link
-            force: yes
+    - name: Link .tmux.conf
+      ansible.builtin.import_tasks: tasks/link-dotfile.yml
+      vars:
+        dotfile: "{{ dotfiles.tmux }}"
       tags:
         - light
         - tmux
