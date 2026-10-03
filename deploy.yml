@@ -14,12 +14,12 @@
 #   - macOS: brew must be installed (https://brew.sh)
 #   - macOS: ansible-galaxy collection install community.general
 #
-# Error handling: ignore_errors is set play-wide, so failed tasks do not abort
-# the run; they appear as 'ignored' in the standard play recap at the end
+# Error handling: a failed task aborts the run for that host. Only optional,
+# best-effort third-party installers (pfetch, lazydocker, lazygit, cargo) set
+# ignore_errors; their failures show as 'ignored' in the play recap.
 - name: Setup Development Environment
   hosts: all
   gather_facts: yes
-  ignore_errors: yes
   vars:
     # Set ansible_user based on whether we're running locally or remotely
     # For localhost, use the current user; for remote, use vault variables
@@ -686,6 +686,7 @@
         - is_linux
         - pfetch_installed.stat is defined
         - not pfetch_installed.stat.exists
+      ignore_errors: true  # optional tool; network download
       tags:
         - light
         - pfetch
@@ -699,6 +700,7 @@
         chdir: "{{ home_dir }}"
         creates: "{{ home_dir }}/.local/bin/lazydocker"
       when: is_linux
+      ignore_errors: true  # optional tool; network installer
       tags:
         - light
         - lazydocker
@@ -747,6 +749,7 @@
         - is_linux
         - lazygit_installed.stat is defined
         - not lazygit_installed.stat.exists
+      ignore_errors: true  # optional tool; network download
       tags:
         - light
         - lazygit
@@ -758,6 +761,7 @@
       ansible.builtin.shell: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
       args:
         creates: "{{ home_dir }}/.cargo/bin/cargo"
+      ignore_errors: true  # optional toolchain; network installer
       tags:
         - heavy
         - cargo
