@@ -4,14 +4,42 @@
 #                                               #
 ###                                           ###
 
+#### Copy stdin to the clipboard (macOS / Wayland / X11) ####
+_ssh_util_clip() {
+    if (( $+commands[pbcopy] )); then
+        pbcopy
+    elif [[ -n "$WAYLAND_DISPLAY" ]] && (( $+commands[wl-copy] )); then
+        wl-copy
+    elif (( $+commands[xclip] )); then
+        xclip -selection clipboard
+    else
+        echo "No clipboard tool found (pbcopy, wl-copy or xclip)." >&2
+        return 1
+    fi
+}
+
 #### Create ssh keys fast ####
+# Generates an ed25519 key (or RSA 4096 on request). Only the PUBLIC key is
+# ever copied to the clipboard or installed on servers.
 ssh-create-key() {
+    local use_default_email email use_default_path key_name key_path key_type
+    local cd_to_path copy_to_clipboard send_to_server server_address use_ssh_key ssh_key_path
+    local -a keygen_cmd ssh_opts
+
     # Prompt for using default email
     read "use_default_email?Use default email (default@example.com)? (yes/no): "
     if [[ "$use_default_email" == "yes" ]]; then
         email="default@example.com"
     else
         read "email?Enter your email: "
+    fi
+
+    # Key type: ed25519 unless RSA is explicitly asked for (e.g. legacy servers)
+    read "key_type?Key type (ed25519/rsa) [ed25519]: "
+    if [[ "$key_type" == "rsa" ]]; then
+        keygen_cmd=(ssh-keygen -t rsa -b 4096)
+    else
+        keygen_cmd=(ssh-keygen -t ed25519)
     fi
 
     # Prompt for using default path
@@ -24,8 +52,9 @@ ssh-create-key() {
     fi
 
     # Generate the SSH key
-    echo "ssh-keygen -t rsa -b 4096 -C \"$email\" -f \"$key_path\""
-    ssh-keygen -t rsa -b 4096 -C "$email" -f "$key_path"
+    keygen_cmd+=(-C "$email" -f "$key_path")
+    echo "${(q-)keygen_cmd[@]}"
+    "${keygen_cmd[@]}" || return 1
     echo "ssh-keygen complete."
     echo "Used email: $email"
     echo "Key path: $key_path"
@@ -35,54 +64,32 @@ ssh-create-key() {
     if [[ "$cd_to_path" == "yes" ]]; then
         cd "$(dirname "$key_path")"
     else
-        # Ask if the user wants to copy the pub or priv key to the clipboard
-        read "copy_to_clipboard?Do you want to copy the pub or priv key to the clipboard? (pub/priv/no): "
-        if [[ "$copy_to_clipboard" == "pub" ]]; then
-            xclip -sel clip < "${key_path}.pub"
-            echo "Public key copied to clipboard."
-        elif [[ "$copy_to_clipboard" == "priv" ]]; then
-            xclip -sel clip < "$key_path"
-            echo "Private key copied to clipboard."
+        read "copy_to_clipboard?Do you want to copy the public key to the clipboard? (yes/no): "
+        if [[ "$copy_to_clipboard" == "yes" || "$copy_to_clipboard" == "pub" ]]; then
+            _ssh_util_clip < "${key_path}.pub" && echo "Public key copied to clipboard."
         fi
     fi
 
-    # Ask if the user wants to send the key to a server
-    read "send_to_server?Do you want to send the key to a server? (yes/no): "
+    # Ask if the user wants to authorize the key on a server
+    read "send_to_server?Do you want to install the public key on a server (authorized_keys)? (yes/no): "
     if [[ "$send_to_server" == "yes" ]]; then
         read "server_address?Enter the server address (user@hostname): "
-        read "use_ssh_key?Do you need to specify an SSH key for the scp command? (yes/no): "
+        read "use_ssh_key?Do you need to specify an SSH key to log in with? (yes/no): "
         if [[ "$use_ssh_key" == "yes" ]]; then
             read "ssh_key_path?Enter the path to the SSH key: "
+            ssh_opts=(-o "IdentityFile=$ssh_key_path")
         fi
 
-        read "send_both?Do you want to send both the priv and pub keys? (yes/no): "
-        if [[ "$send_both" == "yes" ]]; then
-            if [[ "$use_ssh_key" == "yes" ]]; then
-                scp -i "$ssh_key_path" "$key_path" "$server_address:~/"
-                scp -i "$ssh_key_path" "${key_path}.pub" "$server_address:~/"
-            else
-                scp "$key_path" "$server_address:~/"
-                scp "${key_path}.pub" "$server_address:~/"
-            fi
-            echo "Both private and public keys sent to $server_address."
+        if (( $+commands[ssh-copy-id] )); then
+            local -a copy_cmd=(ssh-copy-id -i "${key_path}.pub" "${ssh_opts[@]}" "$server_address")
+            echo "${(q-)copy_cmd[@]}"
+            "${copy_cmd[@]}"
         else
-            read "which_key?Which key do you want to send? (pub/priv): "
-            if [[ "$which_key" == "pub" ]]; then
-                if [[ "$use_ssh_key" == "yes" ]]; then
-                    scp -i "$ssh_key_path" "${key_path}.pub" "$server_address:~/"
-                else
-                    scp "${key_path}.pub" "$server_address:~/"
-                fi
-                echo "Public key sent to $server_address."
-            elif [[ "$which_key" == "priv" ]]; then
-                if [[ "$use_ssh_key" == "yes" ]]; then
-                    scp -i "$ssh_key_path" "$key_path" "$server_address:~/"
-                else
-                    scp "$key_path" "$server_address:~/"
-                fi
-                echo "Private key sent to $server_address."
-            fi
-        fi
+            # No ssh-copy-id: append the public key to authorized_keys ourselves
+            echo "ssh-copy-id not found; appending ${key_path}.pub to $server_address:~/.ssh/authorized_keys"
+            ssh "${ssh_opts[@]}" "$server_address" \
+                'umask 077; mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys' < "${key_path}.pub"
+        fi && echo "Public key installed on $server_address."
     fi
 }
 
