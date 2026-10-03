@@ -111,8 +111,13 @@ alias tmxu=tmux
 
 echo -e "${BLUE}Loading misc exports and aliases..${NC}"
 
-export EDITOR='vim'
 export PATH=$HOME/.local/bin:$PATH
+if (( $+commands[nvim] )); then
+  export EDITOR='nvim'
+else
+  export EDITOR='vim'
+fi
+export VISUAL="$EDITOR"
 alias vim="nvim"
 
 if [[ "$(uname)" == "Darwin" ]]; then
