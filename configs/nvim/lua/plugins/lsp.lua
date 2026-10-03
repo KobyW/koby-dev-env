@@ -8,10 +8,16 @@ return {
     dependencies = { "mason-org/mason.nvim", "neovim/nvim-lspconfig" },
     -- v2 auto-enables installed servers via vim.lsp.enable().
     -- Per-server settings live in ../../lsp/<server>.lua (native nvim 0.11+ lsp/ dir).
-    -- Add more servers with :Mason (ts_ls needs node on PATH).
-    opts = {
-      ensure_installed = { "lua_ls", "ts_ls" },
-    },
+    -- Add more servers with :Mason.
+    opts = function()
+      local servers = { "lua_ls" }
+      -- node-based servers are installed by mason via npm; skip them on
+      -- machines without node (light installs) instead of erroring
+      if vim.fn.executable("npm") == 1 then
+        vim.list_extend(servers, { "ts_ls" })
+      end
+      return { ensure_installed = servers }
+    end,
     config = function(_, opts)
       -- completion capabilities for every server
       vim.lsp.config("*", {
