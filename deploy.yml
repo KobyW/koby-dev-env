@@ -35,10 +35,10 @@
     - connection_defaults  # variables only; no tasks
   vars:
     # OS detection
-    is_macos: "{{ ansible_system == 'Darwin' }}"
-    is_linux: "{{ ansible_system == 'Linux' }}"
-    home_dir: "{{ ansible_env.HOME | default('/home/' + ansible_user) }}"
-    brew_prefix: "{{ '/opt/homebrew' if ansible_architecture == 'arm64' else '/usr/local' }}"
+    is_macos: "{{ ansible_facts['system'] == 'Darwin' }}"
+    is_linux: "{{ ansible_facts['system'] == 'Linux' }}"
+    home_dir: "{{ ansible_facts['env']['HOME'] | default('/home/' + ansible_user) }}"
+    brew_prefix: "{{ '/opt/homebrew' if ansible_facts['architecture'] == 'arm64' else '/usr/local' }}"
 
     # Dotfiles repo on the target host. Every link source points into it.
     # Override with -e repo_dir=/path to deploy an existing checkout or plain
@@ -49,17 +49,17 @@
 
     # Neovim: official release tarballs cover Linux x86_64 + arm64 and macOS
     neovim_version: "v0.12.4"
-    neovim_arch: "{{ 'arm64' if ansible_architecture in ['aarch64', 'arm64'] else 'x86_64' }}"
+    neovim_arch: "{{ 'arm64' if ansible_facts['architecture'] in ['aarch64', 'arm64'] else 'x86_64' }}"
 
     # tree-sitter CLI for nvim-treesitter (main branch needs >= 0.26.1).
     # Linux: GitHub release binary in ~/.local/bin; macOS: brew tree-sitter-cli.
     tree_sitter_version: "0.27.0"
-    tree_sitter_arch: "{{ 'arm64' if ansible_architecture in ['aarch64', 'arm64'] else 'x64' }}"
+    tree_sitter_arch: "{{ 'arm64' if ansible_facts['architecture'] in ['aarch64', 'arm64'] else 'x64' }}"
 
     # Lazygit: GitHub release binary on Linux (macOS uses brew). Bump to upgrade;
     # hosts with a different installed version are upgraded on the next run.
     lazygit_version: "0.65.1"
-    lazygit_arch: "{{ 'arm64' if ansible_architecture in ['aarch64', 'arm64'] else 'x86_64' }}"
+    lazygit_arch: "{{ 'arm64' if ansible_facts['architecture'] in ['aarch64', 'arm64'] else 'x86_64' }}"
 
     # Repo-managed dotfiles linked by tasks/link-dotfile.yml (src is relative
     # to repo_dir). Each is imported where it belongs, with its own tags.
@@ -78,7 +78,7 @@
         dest: "{{ home_dir }}/.tmux.conf"
 
     # Suffix for one-time config backups so repeated runs never overwrite them
-    backup_suffix: "{{ ansible_date_time.iso8601_basic_short }}"
+    backup_suffix: "{{ ansible_facts['date_time']['iso8601_basic_short'] }}"
 
     # Package lists per OS
     linux_base_packages:

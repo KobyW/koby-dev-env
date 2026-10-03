@@ -9,7 +9,7 @@
   ansible.builtin.apt:
     update_cache: yes
     cache_valid_time: 3600
-  when: is_linux and ansible_pkg_mgr == 'apt'
+  when: is_linux and ansible_facts['pkg_mgr'] == 'apt'
   tags:
     - always
 
