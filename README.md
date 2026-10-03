@@ -355,7 +355,7 @@ DOCKER="sudo docker" ./test.sh              # when your user can't reach the doc
 ./test.sh --help                            # all options (--skip-tags, --repo-dir, --keep, ...)
 ```
 
-Requires Docker, Ansible, OpenSSH and git on the machine running the test. A full run downloads a few hundred MB and takes roughly 10 minutes; `--no-nvim-plugins` skips the Neovim plugin and parser builds. macOS paths are not covered.
+Requires Docker, Ansible, OpenSSH and git on the machine running the test. A full run downloads a few hundred MB and takes about 5-10 minutes (a light run about 3); `--no-nvim-plugins` skips the Neovim plugin and parser builds. macOS paths are not covered.
 
 ## Troubleshooting
 
