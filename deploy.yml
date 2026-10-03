@@ -665,6 +665,29 @@
         - light
         - claude
 
+    # Clean up our own stale links (repo asset renamed or deleted). Only
+    # symlinks that point inside repo_dir/configs/claude/ AND whose target no
+    # longer exists are removed; nothing else in ~/.claude is touched.
+    - name: Remove dangling Claude asset links into the repo
+      ansible.builtin.shell: |
+        prefix={{ (repo_dir ~ '/configs/claude/') | quote }}
+        for dir in commands skills scripts; do
+          dir={{ (home_dir ~ '/.claude/') | quote }}"$dir"
+          [ -d "$dir" ] || continue
+          for link in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
+            [ -L "$link" ] || continue
+            [ -e "$link" ] && continue
+            case "$(readlink "$link")" in
+              "$prefix"*) rm -f "$link" && echo "removed: $link" ;;
+            esac
+          done
+        done
+      register: claude_dangling_links
+      changed_when: "'removed:' in claude_dangling_links.stdout"
+      tags:
+        - light
+        - claude
+
     - name: Find repo Claude command files
       ansible.builtin.find:
         paths: "{{ repo_dir }}/configs/claude/commands"
@@ -709,12 +732,21 @@
         - light
         - claude
 
+    - name: Check for repo Claude skills directory
+      ansible.builtin.stat:
+        path: "{{ repo_dir }}/configs/claude/skills"
+      register: claude_skills_dir
+      tags:
+        - light
+        - claude
+
     - name: Find repo Claude skills
       ansible.builtin.find:
         paths: "{{ repo_dir }}/configs/claude/skills"
         file_type: directory
         recurse: no
       register: claude_skills
+      when: claude_skills_dir.stat.isdir | default(false)
       tags:
         - light
         - claude
@@ -728,7 +760,7 @@
         fi
       register: skill_dir_cleanup
       changed_when: "'removed' in skill_dir_cleanup.stdout"
-      loop: "{{ claude_skills.files }}"
+      loop: "{{ claude_skills.files | default([]) }}"
       loop_control:
         label: "{{ item.path | basename }}"
       tags:
@@ -741,7 +773,7 @@
         dest: "{{ home_dir }}/.claude/skills/{{ item.path | basename }}"
         state: link
         force: yes
-      loop: "{{ claude_skills.files }}"
+      loop: "{{ claude_skills.files | default([]) }}"
       loop_control:
         label: "{{ item.path | basename }}"
       tags:
