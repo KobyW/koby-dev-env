@@ -81,7 +81,11 @@ source ~/powerlevel10k/powerlevel10k.zsh-theme
 export today=$(date +%Y-%m-%d)
 export currentTime=$(date +%Y-%m-%d:%H:%M:%S)
 
-export TERM="xterm-256color"
+# Leave TERM to the terminal (and to tmux, which sets tmux-256color). Only
+# upgrade a bare "xterm" outside tmux, which is what forcing it used to fix.
+if [[ -z "$TMUX" && "$TERM" == "xterm" ]]; then
+  export TERM="xterm-256color"
+fi
 export COLORTERM="truecolor"
 
 # Edit machine-specific zshrc
