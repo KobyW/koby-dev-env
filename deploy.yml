@@ -268,8 +268,11 @@
             state: link
 
     - name: Install zoxide
-      ansible.builtin.shell: curl -sS https://raw.githubusercontent.com/ajeetdsouza/zoxide/main/install.sh | bash
+      ansible.builtin.shell: |
+        set -o pipefail
+        curl -fsSL https://raw.githubusercontent.com/ajeetdsouza/zoxide/main/install.sh | bash
       args:
+        executable: /bin/bash
         creates: "{{ home_dir }}/.local/bin/zoxide"
       tags:
         - light
@@ -288,7 +291,10 @@
         - oh-my-zsh
 
     - name: Install Oh My Zsh
-      ansible.builtin.shell: sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)" "" --unattended
+      ansible.builtin.shell: |
+        set -e
+        installer="$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)"
+        sh -c "$installer" "" --unattended
       when:
         - not oh_my_zsh_installed.stat.exists
       tags:
@@ -804,8 +810,11 @@
 
     ### LAZY TOOLING START ###
     - name: Install Lazydocker (Linux)
-      ansible.builtin.shell: curl https://raw.githubusercontent.com/jesseduffield/lazydocker/master/scripts/install_update_linux.sh | bash
+      ansible.builtin.shell: |
+        set -o pipefail
+        curl -fsSL https://raw.githubusercontent.com/jesseduffield/lazydocker/master/scripts/install_update_linux.sh | bash
       args:
+        executable: /bin/bash
         chdir: "{{ home_dir }}"
         creates: "{{ home_dir }}/.local/bin/lazydocker"
       when: is_linux
@@ -869,8 +878,11 @@
 
     ### MISC HEAVY START ###
     - name: Install cargo
-      ansible.builtin.shell: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+      ansible.builtin.shell: |
+        set -o pipefail
+        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
       args:
+        executable: /bin/bash
         creates: "{{ home_dir }}/.cargo/bin/cargo"
       ignore_errors: true  # optional toolchain; network installer
       tags:
