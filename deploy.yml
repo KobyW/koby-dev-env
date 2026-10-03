@@ -304,10 +304,26 @@
         - zsh
         - zsh-shell
 
-    - name: Ensure zsh is the default shell (macOS)
-      ansible.builtin.shell: chsh -s /bin/zsh
+    - name: Read current login shell (macOS)
+      ansible.builtin.command:
+        argv: [dscl, ".", -read, "/Users/{{ ansible_user }}", UserShell]
+      register: macos_user_shell
       changed_when: false
       when: is_macos
+      tags:
+        - light
+        - zsh
+        - zsh-shell
+
+    # `dscl` prints "UserShell: /bin/zsh". chsh runs via sudo so it does not
+    # prompt for the user's password (there is no TTY to answer it).
+    - name: Ensure zsh is the default shell (macOS)
+      become: yes
+      ansible.builtin.command:
+        argv: [chsh, -s, /bin/zsh, "{{ ansible_user }}"]
+      when:
+        - is_macos
+        - (macos_user_shell.stdout.split(':') | last | trim) != '/bin/zsh'
       tags:
         - light
         - zsh
