@@ -271,22 +271,17 @@ fi
 export QLTY_INSTALL="$HOME/.qlty"
 export PATH="$QLTY_INSTALL/bin:$PATH"
 
-# Continuous-Claude OPC directory (for skills to find scripts)
-export CLAUDE_OPC_DIR="$HOME/continuous-claude/opc"
-
 # Elan (Lean version manager)
 [ -f "$HOME/.elan/env" ] && source "$HOME/.elan/env"
 
-# java path
-if [[ "$(uname)" == "Darwin" ]]; then
-  # macOS: brew install openjdk
-  export JAVA_HOME="$(/usr/libexec/java_home 2>/dev/null || echo /opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/Home)"
-else
-  # Linux: sudo apt install -y openjdk-21-jdk
-  export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
-fi
-
-# Android Studio (WSL2 → Windows)
-if [[ -n "$WSL_DISTRO_NAME" ]]; then
-  export CAPACITOR_ANDROID_STUDIO_PATH="/mnt/c/Program Files/Android/Android Studio/bin/studio64.exe"
+# java path (only when not already set, e.g. by env/zsh-machine-specific.zshrc)
+if [[ -z "$JAVA_HOME" ]]; then
+  if [[ "$(uname)" == "Darwin" ]]; then
+    # macOS: brew install openjdk
+    export JAVA_HOME="$(/usr/libexec/java_home 2>/dev/null || echo /opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/Home)"
+  elif (( $+commands[javac] )); then
+    # Linux: sudo apt install -y openjdk-21-jdk
+    # Resolve /usr/bin/javac -> /etc/alternatives -> <jdk>/bin/javac (any arch)
+    export JAVA_HOME="${${commands[javac]:A}:h:h}"
+  fi
 fi

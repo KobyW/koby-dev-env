@@ -4,3 +4,17 @@
 # Host: example-machine
 
 alias example='echo "example"'
+
+#### Examples of per-machine settings (uncomment what this machine needs) ####
+
+# Continuous-Claude OPC directory (for skills to find scripts)
+# export CLAUDE_OPC_DIR="$HOME/continuous-claude/opc"
+
+# Pin a specific JDK. The shared zshrc only sets JAVA_HOME when it is unset:
+# macOS uses /usr/libexec/java_home, Linux derives it from `javac` on PATH.
+# export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
+
+# Android Studio (WSL2 -> Windows) for Capacitor
+# if [[ -n "$WSL_DISTRO_NAME" ]]; then
+#   export CAPACITOR_ANDROID_STUDIO_PATH="/mnt/c/Program Files/Android/Android Studio/bin/studio64.exe"
+# fi
