@@ -319,7 +319,7 @@
     # Version is pinned once via the neovim_version var at the top of this playbook.
     - name: Check current Neovim version
       ansible.builtin.shell: |
-        if command -v nvim &> /dev/null; then
+        if command -v nvim > /dev/null 2>&1; then
           nvim --version | head -n1
         else
           echo "No nvim found"
