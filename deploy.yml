@@ -789,6 +789,62 @@
       tags:
         - light
         - claude
+
+    # Merge repo-managed defaults (configs/claude/settings.fragment.json) into
+    # ~/.claude/settings.json. Existing values always win: fragment keys are
+    # only added where absent, so machine-specific settings are never
+    # clobbered. The original file is backed up once, before the first edit.
+    - name: Merge repo Claude settings fragment into ~/.claude/settings.json
+      ansible.builtin.shell: |
+        set -eu
+        settings={{ (home_dir ~ '/.claude/settings.json') | quote }}
+        fragment={{ (repo_dir ~ '/configs/claude/settings.fragment.json') | quote }}
+        backup="$settings.pre-koby-dev-env"
+        if ! command -v jq >/dev/null 2>&1; then
+          echo "SKIP: jq is not installed (installed by the 'light' package task)"
+          exit 0
+        fi
+        [ -f "$fragment" ] || { echo "SKIP: no fragment at $fragment"; exit 0; }
+        jq -e 'type == "object"' "$fragment" >/dev/null
+        if [ ! -e "$settings" ]; then
+          mkdir -p "$(dirname "$settings")"
+          tmp="$(mktemp)"
+          jq . "$fragment" > "$tmp"
+          mv "$tmp" "$settings"
+          echo "CREATED"
+          exit 0
+        fi
+        if ! jq -e 'type == "object"' "$settings" >/dev/null 2>&1; then
+          echo "$settings is not a JSON object; refusing to merge" >&2
+          exit 1
+        fi
+        # .[0] = existing, .[1] = fragment. `.[1] * .[0]` lets existing values
+        # win; multiplying into .[0] again keeps the existing key order.
+        if jq -e -s '(.[1] * .[0]) == .[0]' "$settings" "$fragment" >/dev/null; then
+          echo "UNCHANGED"
+          exit 0
+        fi
+        [ -e "$backup" ] || cp -p "$settings" "$backup"
+        tmp="$(mktemp)"
+        jq -s '.[0] * (.[1] * .[0])' "$settings" "$fragment" > "$tmp"
+        cat "$tmp" > "$settings"
+        rm -f "$tmp"
+        echo "UPDATED"
+      register: claude_settings_merge
+      changed_when: claude_settings_merge.stdout is search('^(CREATED|UPDATED)$', multiline=True)
+      tags:
+        - light
+        - claude
+        - claude-settings
+
+    - name: Warn when Claude settings merge was skipped
+      ansible.builtin.debug:
+        msg: "{{ claude_settings_merge.stdout }}"
+      when: claude_settings_merge.stdout is defined and claude_settings_merge.stdout is search('^SKIP', multiline=True)
+      tags:
+        - light
+        - claude
+        - claude-settings
     ### CLAUDE CONFIG END ###
 
 
