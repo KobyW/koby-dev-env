@@ -1,0 +1,19 @@
+---
+# Example vault file for remote deploys. Copy it into the gitignored creds/
+# directory, fill it in and encrypt it:
+#
+#   cp examples/creds.example.yml creds/myserver.yml
+#   ansible-vault encrypt creds/myserver.yml
+#   ansible-playbook -i hosts/myserver.ini deploy.yml \
+#     -e @creds/myserver.yml --ask-vault-pass
+#
+# Both keys are optional.
+
+# Remote login user. Used only when the inventory sets no ansible_user
+# (an inventory or -e ansible_user always wins); the final fallback is the
+# controller's $USER.
+vault_ansible_user: myuser
+
+# sudo password for become. Leave it out to be prompted with -K
+# (--ask-become-pass) instead.
+vault_sudo_pass: change-me
