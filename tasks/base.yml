@@ -1,0 +1,69 @@
+---
+# Required base: package index, base packages and the koby-dev-env checkout (always run).
+# Imported by deploy.yml; tags are set per task here.
+
+# Fresh Debian/Ubuntu hosts and containers ship without package lists, so
+# installs would fail now that errors are no longer ignored play-wide.
+- name: Refresh apt package index (Debian/Ubuntu)
+  become: yes
+  ansible.builtin.apt:
+    update_cache: yes
+    cache_valid_time: 3600
+  when: is_linux and ansible_pkg_mgr == 'apt'
+  tags:
+    - always
+
+- name: Install base packages (Linux)
+  become: yes
+  ansible.builtin.package:
+    name: "{{ linux_base_packages }}"
+    state: present
+  when: is_linux
+  tags:
+    - always
+
+- name: Install base packages (macOS)
+  community.general.homebrew:
+    name: "{{ macos_base_packages }}"
+    state: present
+  when: is_macos
+  tags:
+    - always
+
+- name: Check for existing koby-dev-env checkout
+  ansible.builtin.stat:
+    path: "{{ repo_dir }}"
+  register: repo_dir_stat
+  tags:
+    - always
+
+- name: Check whether koby-dev-env is a git checkout
+  ansible.builtin.stat:
+    path: "{{ repo_dir }}/.git"
+  register: repo_git_stat
+  tags:
+    - never
+    - sync
+
+# Only clones when repo_dir is missing; an existing checkout, worktree or
+# plain directory (e.g. a test harness copy) is used as-is.
+- name: Clone koby-dev-env repository
+  ansible.builtin.git:
+    repo: "{{ repo_url }}"
+    dest: "{{ repo_dir }}"
+    version: "{{ repo_version }}"
+    update: no
+  when: not repo_dir_stat.stat.exists
+  tags:
+    - always
+
+- name: Sync koby-dev-env repository
+  ansible.builtin.git:
+    repo: "{{ repo_url }}"
+    dest: "{{ repo_dir }}"
+    version: "{{ repo_version }}"
+    update: yes
+  when: repo_git_stat.stat.exists
+  tags:
+    - never
+    - sync

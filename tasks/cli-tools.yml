@@ -1,0 +1,113 @@
+---
+# Optional CLI tools: pfetch, lazydocker, lazygit.
+# Imported by deploy.yml; tags are set per task here.
+
+- name: Check if pfetch is installed (Linux)
+  ansible.builtin.stat:
+    path: /usr/local/bin/pfetch
+  register: pfetch_installed
+  when: is_linux
+  tags:
+    - light
+    - pfetch
+
+- name: Install pfetch (Linux)
+  block:
+
+    - name: Download pfetch
+      ansible.builtin.get_url:
+        url: https://github.com/dylanaraps/pfetch/archive/master.zip
+        dest: /tmp/pfetch-master.zip
+    - name: Unzip pfetch
+      ansible.builtin.unarchive:
+        src: /tmp/pfetch-master.zip
+        dest: /tmp/
+        remote_src: yes
+    - name: Install pfetch
+      become: yes
+      ansible.builtin.copy:
+        src: /tmp/pfetch-master/pfetch
+        dest: /usr/local/bin/pfetch
+        mode: '0755'
+        remote_src: yes
+    - name: Clean up pfetch files
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /tmp/pfetch-master.zip
+        - /tmp/pfetch-master
+
+  when:
+    - is_linux
+    - pfetch_installed.stat is defined
+    - not pfetch_installed.stat.exists
+  ignore_errors: true  # optional tool; network download
+  tags:
+    - light
+    - pfetch
+
+- name: Install Lazydocker (Linux)
+  ansible.builtin.shell: |
+    set -o pipefail
+    curl -fsSL https://raw.githubusercontent.com/jesseduffield/lazydocker/master/scripts/install_update_linux.sh | bash
+  args:
+    executable: /bin/bash
+    chdir: "{{ home_dir }}"
+    creates: "{{ home_dir }}/.local/bin/lazydocker"
+  when: is_linux
+  ignore_errors: true  # optional tool; network installer
+  tags:
+    - light
+    - lazydocker
+
+- name: Check installed Lazygit version (Linux)
+  ansible.builtin.command:
+    argv: [/usr/local/bin/lazygit, --version]
+  register: lazygit_installed_version
+  changed_when: false
+  failed_when: false
+  when: is_linux
+  tags:
+    - light
+    - lazygit
+
+# Installs when missing or when the installed binary is not lazygit_version
+# (`lazygit --version` prints "..., version=0.65.1, ...").
+- name: Install Lazygit {{ lazygit_version }} (Linux)
+  block:
+
+    - name: Download Lazygit
+      ansible.builtin.get_url:
+        url: "https://github.com/jesseduffield/lazygit/releases/download/v{{ lazygit_version }}/lazygit_{{ lazygit_version }}_linux_{{ lazygit_arch }}.tar.gz"
+        dest: /tmp/lazygit.tar.gz
+        mode: '0644'
+    - name: Extract Lazygit
+      ansible.builtin.unarchive:
+        src: /tmp/lazygit.tar.gz
+        dest: /tmp/
+        include:
+          - lazygit
+        remote_src: yes
+    - name: Install Lazygit
+      become: yes
+      ansible.builtin.copy:
+        src: /tmp/lazygit
+        dest: /usr/local/bin/lazygit
+        mode: '0755'
+        remote_src: yes
+    - name: Clean up Lazygit files
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /tmp/lazygit.tar.gz
+        - /tmp/lazygit
+
+  when:
+    - is_linux
+    - ('version=' ~ lazygit_version ~ ',') not in (lazygit_installed_version.stdout | default(''))
+  ignore_errors: true  # optional tool; network download
+  tags:
+    - light
+    - lazygit

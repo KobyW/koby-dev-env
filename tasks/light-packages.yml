@@ -1,0 +1,61 @@
+---
+# Light packages plus fd and zoxide.
+# Imported by deploy.yml; tags are set per task here.
+
+- name: Install light packages (Linux)
+  become: yes
+  ansible.builtin.package:
+    name: "{{ linux_light_packages }}"
+    state: present
+  when: is_linux
+  tags:
+    - light
+
+- name: Install light packages (macOS)
+  community.general.homebrew:
+    name: "{{ macos_light_packages }}"
+    state: present
+  when: is_macos
+  tags:
+    - light
+
+# Debian/Ubuntu install fd as `fdfind`; Telescope looks for `fd`.
+- name: Locate fdfind when fd is not on PATH (Linux)
+  ansible.builtin.shell: |
+    command -v fd >/dev/null 2>&1 && exit 0
+    command -v fdfind || true
+  register: fdfind_path
+  changed_when: false
+  when: is_linux
+  tags:
+    - light
+
+- name: Link ~/.local/bin/fd to fdfind (Linux)
+  when:
+    - is_linux
+    - fdfind_path.stdout | default('') | length > 0
+  tags:
+    - light
+  block:
+    - name: Ensure ~/.local/bin exists
+      ansible.builtin.file:
+        path: "{{ home_dir }}/.local/bin"
+        state: directory
+        mode: '0755'
+
+    - name: Link fd to fdfind
+      ansible.builtin.file:
+        src: "{{ fdfind_path.stdout | trim }}"
+        dest: "{{ home_dir }}/.local/bin/fd"
+        state: link
+
+- name: Install zoxide
+  ansible.builtin.shell: |
+    set -o pipefail
+    curl -fsSL https://raw.githubusercontent.com/ajeetdsouza/zoxide/main/install.sh | bash
+  args:
+    executable: /bin/bash
+    creates: "{{ home_dir }}/.local/bin/zoxide"
+  tags:
+    - light
+    - zoxide

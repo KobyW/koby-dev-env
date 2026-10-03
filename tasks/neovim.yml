@@ -1,0 +1,152 @@
+---
+# Neovim install, LunarVim decommission and ~/.config/nvim link.
+# Imported by deploy.yml; tags are set per task here.
+
+# Official Neovim release tarballs cover Linux x86_64 + arm64; macOS uses brew.
+# Version is pinned once via the neovim_version var in deploy.yml.
+- name: Check current Neovim version
+  ansible.builtin.shell: |
+    if command -v nvim > /dev/null 2>&1; then
+      nvim --version | head -n1
+    else
+      echo "No nvim found"
+    fi
+  register: current_nvim_version
+  failed_when: false
+  changed_when: false
+  tags:
+    - light
+    - neovim
+
+- name: Display current Neovim version
+  ansible.builtin.debug:
+    msg: "Current Neovim: {{ current_nvim_version.stdout }} (target: {{ neovim_version }})"
+  tags:
+    - light
+    - neovim
+
+- name: Install Neovim {{ neovim_version }} (Linux)
+  block:
+    - name: Ensure directories exist
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: '0755'
+      loop:
+        - "{{ home_dir }}/.local"
+        - "{{ home_dir }}/.local/bin"
+
+    - name: Download Neovim release tarball ({{ neovim_arch }})
+      ansible.builtin.get_url:
+        url: "https://github.com/neovim/neovim/releases/download/{{ neovim_version }}/nvim-linux-{{ neovim_arch }}.tar.gz"
+        dest: "/tmp/nvim-linux-{{ neovim_arch }}.tar.gz"
+        mode: '0644'
+
+    - name: Remove previous Neovim install dirs (including legacy layouts)
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ home_dir }}/.local/nvim-linux-{{ neovim_arch }}"
+        - "{{ home_dir }}/.local/nvim-linux64"
+        - "{{ home_dir }}/.local/nvim-app"
+        - "{{ home_dir }}/.local/nvim-appimage"
+
+    - name: Extract Neovim
+      ansible.builtin.unarchive:
+        src: "/tmp/nvim-linux-{{ neovim_arch }}.tar.gz"
+        dest: "{{ home_dir }}/.local/"
+        remote_src: yes
+
+    - name: Create symlink in user's local bin
+      ansible.builtin.file:
+        src: "{{ home_dir }}/.local/nvim-linux-{{ neovim_arch }}/bin/nvim"
+        dest: "{{ home_dir }}/.local/bin/nvim"
+        state: link
+        force: yes
+
+    - name: Remove Neovim archive
+      ansible.builtin.file:
+        path: "/tmp/nvim-linux-{{ neovim_arch }}.tar.gz"
+        state: absent
+
+    - name: Create symlink in /usr/local/bin
+      become: yes
+      ansible.builtin.file:
+        src: "{{ home_dir }}/.local/bin/nvim"
+        dest: "/usr/local/bin/nvim"
+        state: link
+        force: yes
+
+    - name: Verify Neovim installation
+      ansible.builtin.shell: |
+        export PATH="{{ home_dir }}/.local/bin:/usr/local/bin:$PATH"
+        which nvim && nvim --version
+      register: nvim_verify
+      changed_when: false
+      failed_when: false
+
+    - name: Display Neovim version
+      ansible.builtin.debug:
+        msg: "Neovim installed: {{ nvim_verify.stdout | default('Installation may have failed') }}"
+
+  when:
+    - is_linux
+    - "neovim_version not in current_nvim_version.stdout"
+  tags:
+    - light
+    - neovim
+
+- name: Install Neovim (macOS/brew)
+  community.general.homebrew:
+    name: neovim
+    state: present
+  when: is_macos
+  tags:
+    - light
+    - neovim
+
+# LunarVim is unmaintained; this repo now ships a bare Neovim config
+# (configs/nvim). Any existing LunarVim install is archived to a
+# timestamped tarball in ~/.dotfile-backups and then removed.
+- name: Check for LunarVim launcher
+  ansible.builtin.stat:
+    path: "{{ home_dir }}/.local/bin/lvim"
+  register: lvim_bin
+  tags:
+    - light
+    - neovim
+    - lvim-migrate
+
+- name: Check for LunarVim config directory
+  ansible.builtin.stat:
+    path: "{{ home_dir }}/.config/lvim"
+  register: lvim_cfg
+  tags:
+    - light
+    - neovim
+    - lvim-migrate
+
+# Runs the script from repo_dir on the target (not the controller), like
+# every other repo asset.
+- name: Back up and decommission LunarVim (idempotent)
+  ansible.builtin.command:
+    argv:
+      - bash
+      - "{{ repo_dir }}/util/misc/decommission-lunarvim.sh"
+  register: lvim_decommission
+  changed_when: "'nothing to do' not in lvim_decommission.stdout"
+  when: lvim_bin.stat.exists or lvim_cfg.stat.exists
+  tags:
+    - light
+    - neovim
+    - lvim-migrate
+
+- name: Link ~/.config/nvim
+  ansible.builtin.import_tasks: link-dotfile.yml
+  vars:
+    dotfile: "{{ dotfiles.nvim }}"
+  tags:
+    - light
+    - neovim
+    - nvim-config

@@ -1,0 +1,199 @@
+---
+# Claude Code assets: commands/scripts/skills links and settings.json merge.
+# Imported by deploy.yml; tags are set per task here.
+
+# Symlinks repo Claude Code assets into ~/.claude so git updates propagate.
+# (Symlinks, not hardlinks - git checkouts silently break hardlinks.)
+- name: Ensure ~/.claude directories exist
+  ansible.builtin.file:
+    path: "{{ home_dir }}/.claude/{{ item }}"
+    state: directory
+    mode: '0755'
+  loop:
+    - commands
+    - scripts
+    - skills
+  tags:
+    - light
+    - claude
+
+# Clean up our own stale links (repo asset renamed or deleted). Only
+# symlinks that point inside repo_dir/configs/claude/ AND whose target no
+# longer exists are removed; nothing else in ~/.claude is touched.
+- name: Remove dangling Claude asset links into the repo
+  ansible.builtin.shell: |
+    prefix={{ (repo_dir ~ '/configs/claude/') | quote }}
+    for dir in commands skills scripts; do
+      dir={{ (home_dir ~ '/.claude/') | quote }}"$dir"
+      [ -d "$dir" ] || continue
+      for link in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
+        [ -L "$link" ] || continue
+        [ -e "$link" ] && continue
+        case "$(readlink "$link")" in
+          "$prefix"*) rm -f "$link" && echo "removed: $link" ;;
+        esac
+      done
+    done
+  register: claude_dangling_links
+  changed_when: "'removed:' in claude_dangling_links.stdout"
+  tags:
+    - light
+    - claude
+
+- name: Find repo Claude command files
+  ansible.builtin.find:
+    paths: "{{ repo_dir }}/configs/claude/commands"
+    patterns: "*.md"
+  register: claude_commands
+  tags:
+    - light
+    - claude
+
+- name: Link Claude commands
+  ansible.builtin.file:
+    src: "{{ item.path }}"
+    dest: "{{ home_dir }}/.claude/commands/{{ item.path | basename }}"
+    state: link
+    force: yes
+  loop: "{{ claude_commands.files }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+  tags:
+    - light
+    - claude
+
+- name: Find repo Claude scripts
+  ansible.builtin.find:
+    paths: "{{ repo_dir }}/configs/claude/scripts"
+    patterns: "*.sh"
+  register: claude_scripts
+  tags:
+    - light
+    - claude
+
+- name: Link Claude scripts
+  ansible.builtin.file:
+    src: "{{ item.path }}"
+    dest: "{{ home_dir }}/.claude/scripts/{{ item.path | basename }}"
+    state: link
+    force: yes
+  loop: "{{ claude_scripts.files }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+  tags:
+    - light
+    - claude
+
+- name: Check for repo Claude skills directory
+  ansible.builtin.stat:
+    path: "{{ repo_dir }}/configs/claude/skills"
+  register: claude_skills_dir
+  tags:
+    - light
+    - claude
+
+- name: Find repo Claude skills
+  ansible.builtin.find:
+    paths: "{{ repo_dir }}/configs/claude/skills"
+    file_type: directory
+    recurse: no
+  register: claude_skills
+  when: claude_skills_dir.stat.isdir | default(false)
+  tags:
+    - light
+    - claude
+
+- name: Remove copied (non-symlink) skill dirs so they can be linked
+  ansible.builtin.shell: |
+    dest="{{ home_dir }}/.claude/skills/{{ item.path | basename }}"
+    if [ -d "$dest" ] && [ ! -L "$dest" ]; then
+      rm -rf "$dest"
+      echo removed
+    fi
+  register: skill_dir_cleanup
+  changed_when: "'removed' in skill_dir_cleanup.stdout"
+  loop: "{{ claude_skills.files | default([]) }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+  tags:
+    - light
+    - claude
+
+- name: Link Claude skills
+  ansible.builtin.file:
+    src: "{{ item.path }}"
+    dest: "{{ home_dir }}/.claude/skills/{{ item.path | basename }}"
+    state: link
+    force: yes
+  loop: "{{ claude_skills.files | default([]) }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+  tags:
+    - light
+    - claude
+
+- name: Link Claude statusline script
+  ansible.builtin.file:
+    src: "{{ repo_dir }}/configs/claude/statusline-command.sh"
+    dest: "{{ home_dir }}/.claude/statusline-command.sh"
+    state: link
+    force: yes
+  tags:
+    - light
+    - claude
+
+# Merge repo-managed defaults (configs/claude/settings.fragment.json) into
+# ~/.claude/settings.json. Existing values always win: fragment keys are
+# only added where absent, so machine-specific settings are never
+# clobbered. The original file is backed up once, before the first edit.
+- name: Merge repo Claude settings fragment into ~/.claude/settings.json
+  ansible.builtin.shell: |
+    set -eu
+    settings={{ (home_dir ~ '/.claude/settings.json') | quote }}
+    fragment={{ (repo_dir ~ '/configs/claude/settings.fragment.json') | quote }}
+    backup="$settings.pre-koby-dev-env"
+    if ! command -v jq >/dev/null 2>&1; then
+      echo "SKIP: jq is not installed (installed by the 'light' package task)"
+      exit 0
+    fi
+    [ -f "$fragment" ] || { echo "SKIP: no fragment at $fragment"; exit 0; }
+    jq -e 'type == "object"' "$fragment" >/dev/null
+    if [ ! -e "$settings" ]; then
+      mkdir -p "$(dirname "$settings")"
+      tmp="$(mktemp)"
+      jq . "$fragment" > "$tmp"
+      mv "$tmp" "$settings"
+      echo "CREATED"
+      exit 0
+    fi
+    if ! jq -e 'type == "object"' "$settings" >/dev/null 2>&1; then
+      echo "$settings is not a JSON object; refusing to merge" >&2
+      exit 1
+    fi
+    # .[0] = existing, .[1] = fragment. `.[1] * .[0]` lets existing values
+    # win; multiplying into .[0] again keeps the existing key order.
+    if jq -e -s '(.[1] * .[0]) == .[0]' "$settings" "$fragment" >/dev/null; then
+      echo "UNCHANGED"
+      exit 0
+    fi
+    [ -e "$backup" ] || cp -p "$settings" "$backup"
+    tmp="$(mktemp)"
+    jq -s '.[0] * (.[1] * .[0])' "$settings" "$fragment" > "$tmp"
+    cat "$tmp" > "$settings"
+    rm -f "$tmp"
+    echo "UPDATED"
+  register: claude_settings_merge
+  changed_when: claude_settings_merge.stdout is search('^(CREATED|UPDATED)$', multiline=True)
+  tags:
+    - light
+    - claude
+    - claude-settings
+
+- name: Warn when Claude settings merge was skipped
+  ansible.builtin.debug:
+    msg: "{{ claude_settings_merge.stdout }}"
+  when: claude_settings_merge.stdout is defined and claude_settings_merge.stdout is search('^SKIP', multiline=True)
+  tags:
+    - light
+    - claude
+    - claude-settings

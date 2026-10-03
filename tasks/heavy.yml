@@ -1,0 +1,108 @@
+---
+# Heavy tools: cargo, docker/npm (Linux) or node (macOS), docker setup.
+# Imported by deploy.yml; tags are set per task here.
+
+- name: Install cargo
+  ansible.builtin.shell: |
+    set -o pipefail
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+  args:
+    executable: /bin/bash
+    creates: "{{ home_dir }}/.cargo/bin/cargo"
+  ignore_errors: true  # optional toolchain; network installer
+  tags:
+    - heavy
+    - cargo
+
+# docker.io conflicts with Docker's own docker-ce packages; never let apt
+# swap an existing Docker CE engine out for docker.io.
+- name: Check for Docker CE (Linux/apt)
+  ansible.builtin.shell: dpkg-query -W -f='${Status}' docker-ce 2>/dev/null || true
+  register: docker_ce_check
+  changed_when: false
+  when: is_linux and ansible_pkg_mgr == 'apt'
+  tags:
+    - heavy
+
+- name: Install heavy packages (Linux)
+  become: yes
+  ansible.builtin.package:
+    name: "{{ linux_heavy_packages | difference(['docker.io'] if 'install ok installed' in (docker_ce_check.stdout | default('')) else []) }}"
+    state: present
+  when: is_linux
+  tags:
+    - heavy
+
+# Compose v2 is packaged as docker-compose-v2 on Ubuntu 24.04+ / Debian
+# trixie+. Best-effort: skipped when docker is absent, `docker compose`
+# already works (e.g. Docker's docker-compose-plugin) or apt has no
+# candidate for it.
+- name: Check Docker Compose v2 availability (Linux/apt)
+  ansible.builtin.shell: |
+    command -v docker >/dev/null 2>&1 || { echo no-docker; exit 0; }
+    docker compose version >/dev/null 2>&1 && { echo present; exit 0; }
+    apt-cache policy docker-compose-v2 2>/dev/null | awk '/Candidate:/ {print $2}'
+  register: compose_check
+  changed_when: false
+  when: is_linux and ansible_pkg_mgr == 'apt'
+  tags:
+    - heavy
+    - docker
+
+- name: Install docker-compose-v2 (Linux/apt, when available)
+  become: yes
+  ansible.builtin.apt:
+    name: docker-compose-v2
+    state: present
+  when:
+    - is_linux and ansible_pkg_mgr == 'apt'
+    - (compose_check.stdout | default('') | trim) not in ['', '(none)', 'present', 'no-docker']
+  ignore_errors: true  # optional; package availability varies by distro
+  tags:
+    - heavy
+    - docker
+
+- name: Check for docker group (Linux)
+  ansible.builtin.command:
+    argv: [getent, group, docker]
+  register: docker_group_check
+  changed_when: false
+  failed_when: false
+  when: is_linux
+  tags:
+    - heavy
+    - docker
+
+# Takes effect on next login (or `newgrp docker`).
+- name: Add {{ ansible_user }} to the docker group (Linux)
+  become: yes
+  ansible.builtin.user:
+    name: "{{ ansible_user }}"
+    groups: docker
+    append: yes
+  when:
+    - is_linux
+    - docker_group_check.rc | default(1) == 0
+  tags:
+    - heavy
+    - docker
+
+- name: Install heavy packages (macOS)
+  community.general.homebrew:
+    name: "{{ macos_heavy_packages }}"
+    state: present
+  when: is_macos
+  tags:
+    - heavy
+
+- name: Docker guidance for macOS
+  ansible.builtin.debug:
+    msg: |
+      Docker on macOS requires Docker Desktop (GUI app) or an alternative like Colima.
+      Install Docker Desktop: https://www.docker.com/products/docker-desktop/
+      Or use Colima: brew install colima docker && colima start
+      The 'docker' CLI has been included via the brew heavy packages if needed.
+  when: is_macos
+  tags:
+    - heavy
+    - docker

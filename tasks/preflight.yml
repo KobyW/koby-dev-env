@@ -1,0 +1,49 @@
+---
+# Pre-flight checks (always run): vault become password, Homebrew and Xcode CLT on macOS.
+# Imported by deploy.yml; tags are set per task here.
+
+# Only defined when vault creds provide it; leaving ansible_become_password
+# undefined otherwise keeps --ask-become-pass (-K) working.
+- name: Use vault sudo password for privilege escalation
+  ansible.builtin.set_fact:
+    ansible_become_password: "{{ vault_sudo_pass }}"
+  when: vault_sudo_pass is defined
+  no_log: true
+  tags:
+    - always
+
+- name: Check for Homebrew on macOS
+  ansible.builtin.shell: command -v brew
+  register: brew_check
+  failed_when: false
+  changed_when: false
+  when: is_macos
+  tags:
+    - always
+
+- name: Fail if Homebrew is not installed on macOS
+  ansible.builtin.fail:
+    msg: |
+      Homebrew is required on macOS but was not found.
+      Install it with:
+        /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+      Then re-run this playbook.
+  when: is_macos and brew_check.rc != 0
+  tags:
+    - always
+
+- name: Check for Xcode Command Line Tools on macOS
+  ansible.builtin.shell: xcode-select -p
+  register: xcode_check
+  failed_when: false
+  changed_when: false
+  when: is_macos
+  tags:
+    - always
+
+- name: Warn if Xcode CLT missing
+  ansible.builtin.debug:
+    msg: "Xcode Command Line Tools not found. Install with: xcode-select --install"
+  when: is_macos and xcode_check.rc != 0
+  tags:
+    - always

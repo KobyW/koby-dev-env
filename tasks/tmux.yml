@@ -1,0 +1,22 @@
+---
+# tmux: tpm and .tmux.conf link.
+# Imported by deploy.yml; tags are set per task here.
+
+- name: Install tpm (tmux plugin manager)
+  ansible.builtin.git:
+    repo: https://github.com/tmux-plugins/tpm
+    dest: "{{ home_dir }}/.tmux/plugins/tpm"
+    update: no
+  tags:
+    - light
+    - tmux
+    - tpm
+
+- name: Link .tmux.conf
+  ansible.builtin.import_tasks: link-dotfile.yml
+  vars:
+    dotfile: "{{ dotfiles.tmux }}"
+  tags:
+    - light
+    - tmux
+    - tmux-copy

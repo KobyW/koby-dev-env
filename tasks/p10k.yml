@@ -1,0 +1,20 @@
+---
+# Powerlevel10k theme and .p10k.zsh link.
+# Imported by deploy.yml; tags are set per task here.
+
+- name: Clone Powerlevel10k repository
+  ansible.builtin.git:
+    repo: 'https://github.com/romkatv/powerlevel10k.git'
+    dest: "{{ home_dir }}/powerlevel10k"
+    depth: 1
+  tags:
+    - light
+    - p10k
+
+- name: Link p10k.zsh
+  ansible.builtin.import_tasks: link-dotfile.yml
+  vars:
+    dotfile: "{{ dotfiles.p10k }}"
+  tags:
+    - light
+    - p10k

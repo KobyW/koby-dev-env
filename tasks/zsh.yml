@@ -1,0 +1,89 @@
+---
+# zsh: Oh My Zsh, zsh-autosuggestions, .zshrc link and default shell.
+# Imported by deploy.yml; tags are set per task here.
+
+- name: Check if Oh My Zsh is installed
+  ansible.builtin.stat:
+    path: "{{ home_dir }}/.oh-my-zsh"
+  register: oh_my_zsh_installed
+  tags:
+    - light
+    - zsh
+    - oh-my-zsh
+
+- name: Install Oh My Zsh
+  ansible.builtin.shell: |
+    set -e
+    installer="$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)"
+    sh -c "$installer" "" --unattended
+  when:
+    - not oh_my_zsh_installed.stat.exists
+  tags:
+    - light
+    - zsh
+    - oh-my-zsh
+
+- name: Install zsh-autosuggestions
+  ansible.builtin.git:
+    repo: https://github.com/zsh-users/zsh-autosuggestions
+    dest: "{{ home_dir }}/.oh-my-zsh/custom/plugins/zsh-autosuggestions"
+    update: no
+  tags:
+    - light
+    - zsh
+    - zsh-autosuggestions
+
+- name: Link .zshrc
+  ansible.builtin.import_tasks: link-dotfile.yml
+  vars:
+    dotfile: "{{ dotfiles.zshrc }}"
+  tags:
+    - light
+    - zsh
+    - zshrc-copy
+
+- name: Ensure zsh is the default shell (Linux)
+  become: yes
+  ansible.builtin.user:
+    name: "{{ ansible_user }}"
+    shell: /bin/zsh
+  when: is_linux
+  tags:
+    - light
+    - zsh
+    - zsh-shell
+
+- name: Read current login shell (macOS)
+  ansible.builtin.command:
+    argv: [dscl, ".", -read, "/Users/{{ ansible_user }}", UserShell]
+  register: macos_user_shell
+  changed_when: false
+  when: is_macos
+  tags:
+    - light
+    - zsh
+    - zsh-shell
+
+# `dscl` prints "UserShell: /bin/zsh". chsh runs via sudo so it does not
+# prompt for the user's password (there is no TTY to answer it).
+- name: Ensure zsh is the default shell (macOS)
+  become: yes
+  ansible.builtin.command:
+    argv: [chsh, -s, /bin/zsh, "{{ ansible_user }}"]
+  when:
+    - is_macos
+    - (macos_user_shell.stdout.split(':') | last | trim) != '/bin/zsh'
+  tags:
+    - light
+    - zsh
+    - zsh-shell
+
+- name: Export SHELL environment variable
+  ansible.builtin.lineinfile:
+    path: "{{ home_dir }}/.bashrc"
+    line: 'export SHELL=/bin/zsh'
+    create: yes
+  tags:
+    - light
+    - zsh
+    - zsh-shell
