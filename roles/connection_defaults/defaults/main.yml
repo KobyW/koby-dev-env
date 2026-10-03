@@ -1,0 +1,26 @@
+---
+# Connection defaults for deploy.yml.
+#
+# These live in role defaults on purpose: role defaults are the lowest variable
+# precedence Ansible has, so ANY inventory setting wins over them - host vars
+# (`host ansible_user=bob`), INI `[group:vars]` / `[all:vars]`, inventory
+# group_vars/host_vars files, and -e. Play `vars:` (where these used to live)
+# silently overrode all of those. Playbook-adjacent group_vars/all would still
+# beat INI group vars, so it is not used either.
+#
+# Note: like any variable, these still override the CLI flags -u/--user and
+# -c/--connection; set ansible_user/ansible_connection in inventory or via -e
+# instead of those flags.
+
+# Remote/local user: vault creds (vault_ansible_user) when given, else the
+# controller's $USER.
+ansible_user: "{{ vault_ansible_user | default(lookup('ansible.builtin.env', 'USER')) }}"
+
+# Explicit `-i localhost,` inventories get a local connection (Ansible would
+# otherwise try SSH); every other host uses the configured default transport
+# (ssh unless ANSIBLE_TRANSPORT / ansible.cfg says otherwise).
+ansible_connection: "{{ 'local' if inventory_hostname in ['localhost', '127.0.0.1'] else lookup('ansible.builtin.config', 'DEFAULT_TRANSPORT') }}"
+
+# The become password is NOT defaulted here: defining it at all (even empty)
+# would override --ask-become-pass. deploy.yml sets it with set_fact only when
+# vault_sudo_pass is provided.
