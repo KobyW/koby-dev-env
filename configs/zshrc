@@ -130,7 +130,7 @@ alias remove-zi='find . -type f -name "*Zone.Identifier" -exec rm -v {} \;'
 alias sz='source $HOME/.zshrc && echo -e "${YELLOW}Sourced $HOME/.zshrc${NC}"'
 alias ez='vim $HOME/.zshrc'
 alias ezvi='vi $HOME/.zshrc'
-alias zcat='cat $HOME/.zshrc'
+alias zshcat='cat $HOME/.zshrc'
 if [[ -n "$WSL_DISTRO_NAME" ]]; then
   alias explore='explorer.exe .'
 fi
