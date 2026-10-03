@@ -43,7 +43,7 @@ echo -e "${GREEN}LOADING ZSHRC..${NC}"
 export PATH=$HOME/bin:/usr/local/bin:$PATH
 
 # Homebrew PATH (macOS Apple Silicon)
-if [[ "$(uname)" == "Darwin" && -d "/opt/homebrew" ]]; then
+if [[ "$OSTYPE" == darwin* && -d "/opt/homebrew" ]]; then
   eval "$(/opt/homebrew/bin/brew shellenv)"
 fi
 
@@ -54,7 +54,8 @@ export ZSH="$HOME/.oh-my-zsh"
 # load a random theme each time oh-my-zsh is loaded, in which case,
 # to know which specific one was loaded, run: echo $RANDOM_THEME
 # See https://github.com/ohmyzsh/ohmyzsh/wiki/Themes
-ZSH_THEME="robbyrussell"
+# Empty: the prompt is powerlevel10k, sourced from ~/powerlevel10k below.
+ZSH_THEME=""
 
 # Would you like to use another custom folder than $ZSH/custom?
 # ZSH_CUSTOM=/path/to/new-custom-folder
@@ -78,8 +79,10 @@ source ~/powerlevel10k/powerlevel10k.zsh-theme
 ##### Personal additions - koby #####
 
 ## MISC ##
-export today=$(date +%Y-%m-%d)
-export currentTime=$(date +%Y-%m-%d:%H:%M:%S)
+# Shell start date/time (prompt-escape expansion: no `date` fork)
+print -v today -P '%D{%Y-%m-%d}'
+print -v currentTime -P '%D{%Y-%m-%d:%H:%M:%S}'
+export today currentTime
 
 # Leave TERM to the terminal (and to tmux, which sets tmux-256color). Only
 # upgrade a bare "xterm" outside tmux, which is what forcing it used to fix.
@@ -120,7 +123,7 @@ fi
 export VISUAL="$EDITOR"
 alias vim="nvim"
 
-if [[ "$(uname)" == "Darwin" ]]; then
+if [[ "$OSTYPE" == darwin* ]]; then
   alias xc="pbcopy"
   alias xp="pbpaste"
 else
@@ -260,8 +263,10 @@ if [[ -s "$NVM_DIR/nvm.sh" ]]; then
 fi
 export PATH="$HOME/.spin/bin:$PATH"
 
+# Keep the first occurrence of each PATH entry (zsh-native, no awk/sed forks;
+# also dedupes entries added later in this file and on re-source)
 purge_path_duplicates() {
-    export PATH=$(echo -n $PATH | awk -v RS=: -v ORS=: '!($0 in a) {a[$0]; print}' | sed 's/:$//')
+    typeset -gU PATH path
 }
 purge_path_duplicates
 
@@ -325,7 +330,7 @@ export PATH="$QLTY_INSTALL/bin:$PATH"
 
 # java path (only when not already set, e.g. by env/zsh-machine-specific.zshrc)
 if [[ -z "$JAVA_HOME" ]]; then
-  if [[ "$(uname)" == "Darwin" ]]; then
+  if [[ "$OSTYPE" == darwin* ]]; then
     # macOS: brew install openjdk
     export JAVA_HOME="$(/usr/libexec/java_home 2>/dev/null || echo /opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/Home)"
   elif (( $+commands[javac] )); then
