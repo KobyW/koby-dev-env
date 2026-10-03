@@ -1,11 +1,27 @@
+# Startup banner (pfetch + host), only for a top-level interactive terminal:
+# not inside tmux, not in AI agent shells ($CLAUDECODE), not for `zsh -i -c`.
+# It sits above the p10k instant prompt block on purpose: console output
+# after that block conflicts with instant prompt. Nothing below prints
+# during startup unless ZSHRC_VERBOSE=1.
+export PF_INFO="ascii title os host kernel uptime memory"  # pfetch: skip package count
+# (ZSH_EXECUTION_STRING / ZSH_SCRIPT are set for `zsh -c ...` / `zsh file`.)
+if [[ -o interactive && -t 0 && -t 1 && -z "$TMUX" && -z "$CLAUDECODE" ]] &&
+   (( ! ${+ZSH_EXECUTION_STRING} && ! ${+ZSH_SCRIPT} )); then
+  clear
+  () {
+    # PATH is not set up yet at this point
+    local -x PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
+    (( $+commands[pfetch] )) && pfetch
+  }
+  print -r -- $'\e[0;32m'"HOST:${HOST} "$'\e[0m'
+fi
+
 # Enable Powerlevel10k instant prompt. Should stay close to the top of ~/.zshrc.
 # Initialization code that may require console input (password prompts, [y/n]
 # confirmations, etc.) must go above this block; everything else may go below.
 if [[ -r "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh" ]]; then
   source "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh"
 fi
-
-clear
 
 # Define color codes
 BLACK='\033[0;30m'
@@ -37,7 +53,9 @@ BG_WHITE='\033[47m'
 
 NC='\033[0m' # No Color
 
-echo -e "${GREEN}LOADING ZSHRC..${NC}"
+if [[ "$ZSHRC_VERBOSE" == 1 ]]; then
+  echo -e "${GREEN}LOADING ZSHRC..${NC}"
+fi
 
 # If you come from bash you might have to change your $PATH.
 export PATH=$HOME/bin:/usr/local/bin:$PATH
@@ -112,7 +130,9 @@ alias koby="cd $HOME/koby-dev-env/ && ls"
 
 alias tmxu=tmux
 
-echo -e "${BLUE}Loading misc exports and aliases..${NC}"
+if [[ "$ZSHRC_VERBOSE" == 1 ]]; then
+  echo -e "${BLUE}Loading misc exports and aliases..${NC}"
+fi
 
 export PATH=$HOME/.local/bin:$PATH
 if (( $+commands[nvim] )); then
@@ -170,7 +190,9 @@ eval "$(zoxide init --cmd cd zsh)"
 bindkey '^N' autosuggest-accept
 
 ## SOURCING ALL ZSHRC FILES FROM SPECIFIED DIRS ##
-echo -e "${BLUE}Sourcing additional zsh configs..${NC}"
+if [[ "$ZSHRC_VERBOSE" == 1 ]]; then
+  echo -e "${BLUE}Sourcing additional zsh configs..${NC}"
+fi
 
 # Enable extended globbing for better file matching
 setopt EXTENDED_GLOB
@@ -190,7 +212,7 @@ for dir in $zshrc_directories; do
     for file in $dir/*.zshrc(N); do
         #echo -e "${GREEN}Found file: $file${NC}"
         if [[ -f "$file" ]]; then
-            echo -e "${BRIGHT_GREEN}Sourcing file: $file${NC}"
+            [[ "$ZSHRC_VERBOSE" == 1 ]] && echo -e "${BRIGHT_GREEN}Sourcing file: $file${NC}"
             source "$file"
         fi
     done
@@ -202,13 +224,8 @@ unset zshrc_directories
 # delay to check debug messages
 # sleep 6
 
-# pfetch configuration - disable package checking
-export PF_INFO="ascii title os host kernel uptime memory"
-
-clear
-pfetch
-HOSTNAME=$(hostname)
-echo -e "${GREEN}HOST:${HOSTNAME} ${NC}"
+# pfetch + HOST banner now runs at the top of this file (before instant prompt)
+HOSTNAME=$HOST
 
 ##### END OF PERSONAL ADDITIONS #####
 
