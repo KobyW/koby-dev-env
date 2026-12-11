@@ -221,7 +221,7 @@ Existing real files at the link destinations are moved to `<file>.bak-<timestamp
 - **Lazygit**: Git management TUI (Linux: pinned release, upgraded when the pinned version changes)
 - **Claude Code assets**: `~/.claude/commands/*.md`, `~/.claude/scripts/*.sh`, `~/.claude/skills/*` and `~/.claude/statusline-command.sh` are symlinked to the repo (stale links into the repo are pruned). `configs/claude/settings.fragment.json` is merged into `~/.claude/settings.json` with jq: existing values always win, the file is created if missing, and the original is backed up once to `settings.json.pre-koby-dev-env`.
 
-Pinned versions live in `deploy.yml`: `neovim_version`, `tree_sitter_version`, `lazygit_version`.
+Pinned versions and per-arch SHA-256 checksums live in `deploy.yml`: `neovim_version`/`neovim_sha256`, `tree_sitter_version`/`tree_sitter_sha256`, `lazygit_version`/`lazygit_sha256`.
 
 ### Heavy Tools (Tag: `heavy`)
 
@@ -342,7 +342,8 @@ See [Remote Installation](#remote-installation): an inventory in `hosts/`, an op
 2. Copies the **working tree**, uncommitted changes included and gitignored files (creds, hosts, machine-specific zshrc) excluded, to `~/koby-dev-env` in the container, so the GitHub clone is skipped and exactly what is on disk is tested.
 3. Runs the playbook over SSH (random free localhost port, throwaway ed25519 key, inventory `ansible_user`). The run must succeed.
 4. Runs it again: it must report `changed=0`; any task that changed is listed by name.
-5. Asserts the environment: dotfile and Claude links, zsh login shell, `zsh -i -c exit` prints nothing, tool presence and pinned versions (nvim, tree-sitter, lazygit), tmux loads its config (also with TPM plugins installed and catppuccin at v2.3.0), lazy.nvim installs the plugins, `nvim --headless +qa` is clean, nvim-treesitter builds parsers, and for heavy runs the docker group, Compose v2, npm and cargo.
+5. Runs it a third time with `--check --diff`: must report `failed=0` and `changed=0`.
+6. Asserts the environment: dotfile and Claude links, zsh login shell, `zsh -i -c exit` prints nothing, tool presence and pinned versions (nvim, tree-sitter, lazygit), tmux loads its config (also with TPM plugins installed and catppuccin at v2.3.0), lazy.nvim installs the plugins, `nvim --headless +qa` is clean, nvim-treesitter builds parsers, and for heavy runs the docker group, Compose v2, npm and cargo.
 
 It prints a PASS/FAIL summary and exits non-zero on failure. The container and image are removed afterwards.
 

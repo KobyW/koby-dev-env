@@ -42,7 +42,12 @@ capture() {
     fi
     if ask "Copy $src -> $dest?"; then
         if [ -d "$src" ]; then
-            cp -R "$src/." "$REPO_DIR/$dest/"
+            rm -rf "${REPO_DIR:?}/$dest"
+            cp -R "$src" "$REPO_DIR/$dest"
+            if [ -e "$REPO_DIR/$dest/.git" ]; then
+                rm -rf "$REPO_DIR/$dest/.git"
+                echo -e "${YELLOW}note${NC}  stripped nested .git from $dest"
+            fi
         else
             cp "$src" "$REPO_DIR/$dest"
         fi

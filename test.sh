@@ -10,7 +10,9 @@
 #   3. Run the playbook over SSH (like a remote deploy) and require success.
 #   4. Run it again and require changed=0 (idempotence), apart from the
 #      explicitly allow-listed tasks below.
-#   5. Assert the resulting environment inside the container.
+#   5. Run it a third time with --check --diff and require failed=0 and
+#      changed=0, so dry-run mode stays working.
+#   6. Assert the resulting environment inside the container.
 #
 # Prints a PASS/FAIL summary and exits non-zero on any failure. The container
 # and image are removed afterwards unless -i/--interactive or --keep is given.
@@ -63,13 +65,17 @@ NVIM_PLUGINS=1
 VERBOSITY=()
 EXTRA_ARGS=()
 
+need_arg() {
+    [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || { echo "Option $1 requires an argument (see --help)" >&2; exit 2; }
+}
+
 while [[ $# -gt 0 ]]; do
     case $1 in
-        --image)            IMAGE="$2"; shift 2 ;;
+        --image)            need_arg "$@"; IMAGE="$2"; shift 2 ;;
         --light)            TAGS="light"; shift ;;
-        --tags)             TAGS="$2"; shift 2 ;;
-        --skip-tags)        SKIP_TAGS="$2"; shift 2 ;;
-        --repo-dir)         REPO_DIR="$2"; shift 2 ;;
+        --tags)             need_arg "$@"; TAGS="$2"; shift 2 ;;
+        --skip-tags)        need_arg "$@"; SKIP_TAGS="$2"; shift 2 ;;
+        --repo-dir)         need_arg "$@"; REPO_DIR="$2"; shift 2 ;;
         --no-idempotence)   IDEMPOTENCE=0; shift ;;
         --no-nvim-plugins)  NVIM_PLUGINS=0; shift ;;
         -i|--interactive)   INTERACTIVE=1; shift ;;
@@ -261,9 +267,11 @@ PLAYBOOK_ARGS=(-i "${INVENTORY}" "${VERBOSITY[@]}")
 [[ "${REPO_DIR}" != "${TEST_HOME}/koby-dev-env" ]] && PLAYBOOK_ARGS+=(-e "repo_dir=${REPO_DIR}")
 PLAYBOOK_ARGS+=("${EXTRA_ARGS[@]}" "${SNAPSHOT}/deploy.yml")
 
-run_playbook() {  # run_playbook <logfile>
+run_playbook() {  # run_playbook <logfile> [extra ansible-playbook args...]
+    local logfile="$1"
+    shift
     local rc=0
-    ansible-playbook "${PLAYBOOK_ARGS[@]}" </dev/null 2>&1 | tee "$1" || rc=$?
+    ansible-playbook "$@" "${PLAYBOOK_ARGS[@]}" </dev/null 2>&1 | tee "$logfile" || rc=$?
     return "${rc}"
 }
 
@@ -318,6 +326,33 @@ if [[ ${IDEMPOTENCE} -eq 1 ]]; then
     else
         record FAIL "run 2 not idempotent (changed=${run2_changed}):"
         for t in "${unexpected[@]}"; do record FAIL "  changed on run 2: ${t}"; done
+    fi
+
+    log "Run 3 (--check --diff)"
+    if ! run_playbook "${TEMP_DIR}/run3.log" --check --diff; then
+        record FAIL "run 3 (--check --diff) failed"
+        while IFS= read -r t; do [[ -n "${t}" ]] && record FAIL "  failed task: ${t}"; done <<< "$(failed_tasks "${TEMP_DIR}/run3.log")"
+        exit 1
+    fi
+    changed_tasks="$(awk '/^(TASK|RUNNING HANDLER) \[/ { t = $0; sub(/^[A-Z ]* \[/, "", t); sub(/\] \**$/, "", t) }
+                         /^changed: \[/ { print t }' "${TEMP_DIR}/run3.log" | sort -u)"
+    unexpected=()
+    allowed=()
+    if [[ -n "${changed_tasks}" ]]; then
+        while IFS= read -r t; do
+            if printf '%s\n' "${IDEMPOTENCE_ALLOW[@]}" | grep -Fxq -- "${t}"; then
+                allowed+=("${t}")
+            else
+                unexpected+=("${t}")
+            fi
+        done <<< "${changed_tasks}"
+    fi
+    run3_changed="$(recap "${TEMP_DIR}/run3.log" changed)"
+    if [[ ${#unexpected[@]} -eq 0 ]]; then
+        record PASS "run 3 (--check --diff) clean (changed=${run3_changed}${allowed:+, allow-listed: ${allowed[*]}})"
+    else
+        record FAIL "run 3 (--check --diff) reported unexpected changes (changed=${run3_changed}):"
+        for t in "${unexpected[@]}"; do record FAIL "  changed on run 3: ${t}"; done
     fi
 fi
 

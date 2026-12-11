@@ -116,14 +116,23 @@ PASSTHROUGH=()
 ASSUME_YES=0
 LIST_ONLY=0
 
+need_arg() {
+    [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || {
+        echo -e "${RED}Error: option $1 requires an argument (see --help)${NC}" >&2
+        exit 2
+    }
+}
+
 # Parse command line arguments
 while [[ $# -gt 0 ]]; do
     case $1 in
         --tags)
+            need_arg "$@"
             TAGS=(--tags "$2")
             shift 2
             ;;
         --skip-tags)
+            need_arg "$@"
             SKIP_TAGS=(--skip-tags "$2")
             shift 2
             ;;
