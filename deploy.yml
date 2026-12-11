@@ -51,19 +51,32 @@
     repo_url: https://github.com/KobyW/koby-dev-env
     repo_version: main
 
-    # Neovim: official release tarballs cover Linux x86_64 + arm64 and macOS
+    # Neovim: official release tarballs cover Linux x86_64 + arm64 and macOS.
+    # On bump, grab sha256 digests with:
+    #   gh api repos/neovim/neovim/releases/tags/<ver> --jq '.assets[] | .name + " " + .digest'
     neovim_version: "v0.12.4"
     neovim_arch: "{{ 'arm64' if ansible_facts['architecture'] in ['aarch64', 'arm64'] else 'x86_64' }}"
+    neovim_sha256:
+      x86_64: "012bf3fcac5ade43914df3f174668bf64d05e049a4f032a388c027b1ebd78628"
+      arm64: "ceb7e88c6b681f0515d135dcdfad54f5eb4373b25ce6172197cd9a69c758063f"
 
     # tree-sitter CLI for nvim-treesitter (main branch needs >= 0.26.1).
-    # Linux: GitHub release binary in ~/.local/bin; macOS: brew tree-sitter-cli.
+    # Linux: GitHub release binary (.gz) in ~/.local/bin; macOS: brew tree-sitter-cli.
+    # On bump: gh api repos/tree-sitter/tree-sitter/releases/tags/v<ver> --jq '.assets[] | .name + " " + .digest'
     tree_sitter_version: "0.27.0"
     tree_sitter_arch: "{{ 'arm64' if ansible_facts['architecture'] in ['aarch64', 'arm64'] else 'x64' }}"
+    tree_sitter_sha256:
+      x64: "20a1f39ec1c45f2211492dcb8881c802b643b554bb196869a29ac3778277fa77"
+      arm64: "3a35a2dd961ad842384e982c75daf792c01d1a67e442fc3914d4de37bd8a59cb"
 
     # Lazygit: GitHub release binary on Linux (macOS uses brew). Bump to upgrade;
     # hosts with a different installed version are upgraded on the next run.
+    # On bump: gh api repos/jesseduffield/lazygit/releases/tags/v<ver> --jq '.assets[] | .name + " " + .digest'
     lazygit_version: "0.65.1"
     lazygit_arch: "{{ 'arm64' if ansible_facts['architecture'] in ['aarch64', 'arm64'] else 'x86_64' }}"
+    lazygit_sha256:
+      x86_64: "02beacbcda0fa342e50ae3480ba8147307353af3fb28e1d5f790e02329c201a6"
+      arm64: "49abecdf6adf4f2dfdb11bf7b9bfada267ea523612ed809d1c6d87f6c04000a7"
 
     # Repo-managed dotfiles linked by tasks/link-dotfile.yml (src is relative
     # to repo_dir). Each is imported where it belongs, with its own tags.

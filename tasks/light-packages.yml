@@ -26,6 +26,7 @@
     command -v fdfind || true
   register: fdfind_path
   changed_when: false
+  check_mode: false
   when: is_linux
   tags:
     - light

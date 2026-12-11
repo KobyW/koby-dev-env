@@ -14,6 +14,7 @@
   register: current_nvim_version
   failed_when: false
   changed_when: false
+  check_mode: false
   tags:
     - light
     - neovim
@@ -40,6 +41,7 @@
       ansible.builtin.get_url:
         url: "https://github.com/neovim/neovim/releases/download/{{ neovim_version }}/nvim-linux-{{ neovim_arch }}.tar.gz"
         dest: "/tmp/nvim-linux-{{ neovim_arch }}.tar.gz"
+        checksum: "sha256:{{ neovim_sha256[neovim_arch] }}"
         mode: '0644'
 
     - name: Remove previous Neovim install dirs (including legacy layouts)
@@ -92,7 +94,7 @@
 
   when:
     - is_linux
-    - "neovim_version not in current_nvim_version.stdout"
+    - neovim_version not in (current_nvim_version.stdout | default('')).split()
   tags:
     - light
     - neovim
@@ -114,6 +116,7 @@
   register: tree_sitter_installed_version
   changed_when: false
   failed_when: false
+  check_mode: false
   when: is_linux
   tags:
     - light
@@ -140,6 +143,7 @@
       ansible.builtin.get_url:
         url: "https://github.com/tree-sitter/tree-sitter/releases/download/v{{ tree_sitter_version }}/tree-sitter-linux-{{ tree_sitter_arch }}.gz"
         dest: "/tmp/tree-sitter-linux-{{ tree_sitter_arch }}.gz"
+        checksum: "sha256:{{ tree_sitter_sha256[tree_sitter_arch] }}"
         mode: '0644'
 
     - name: Unpack tree-sitter CLI into ~/.local/bin

@@ -1,6 +1,17 @@
 ---
-# Pre-flight checks (always run): vault become password, Homebrew and Xcode CLT on macOS.
+# Pre-flight checks (always run): supported OS, vault become password, Homebrew and Xcode CLT on macOS.
 # Imported by deploy.yml; tags are set per task here.
+
+- name: Verify supported Linux distribution (Debian/Ubuntu family)
+  ansible.builtin.assert:
+    that:
+      - not is_linux or ansible_facts['os_family'] == 'Debian'
+    fail_msg: >-
+      Unsupported Linux distribution: {{ ansible_facts['distribution'] | default('unknown') }}
+      (os_family={{ ansible_facts['os_family'] | default('unknown') }}).
+      Linux package lists in this playbook target Debian/Ubuntu (apt) only.
+  tags:
+    - always
 
 # Only defined when vault creds provide it; leaving ansible_become_password
 # undefined otherwise keeps --ask-become-pass (-K) working.
@@ -17,6 +28,7 @@
   register: brew_check
   failed_when: false
   changed_when: false
+  check_mode: false
   when: is_macos
   tags:
     - always
@@ -37,6 +49,7 @@
   register: xcode_check
   failed_when: false
   changed_when: false
+  check_mode: false
   when: is_macos
   tags:
     - always

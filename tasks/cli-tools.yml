@@ -67,6 +67,7 @@
   register: lazygit_installed_version
   changed_when: false
   failed_when: false
+  check_mode: false
   when: is_linux
   tags:
     - light
@@ -81,6 +82,7 @@
       ansible.builtin.get_url:
         url: "https://github.com/jesseduffield/lazygit/releases/download/v{{ lazygit_version }}/lazygit_{{ lazygit_version }}_linux_{{ lazygit_arch }}.tar.gz"
         dest: /tmp/lazygit.tar.gz
+        checksum: "sha256:{{ lazygit_sha256[lazygit_arch] }}"
         mode: '0644'
     - name: Extract Lazygit
       ansible.builtin.unarchive:
@@ -107,7 +109,7 @@
   when:
     - is_linux
     - ('version=' ~ lazygit_version ~ ',') not in (lazygit_installed_version.stdout | default(''))
-  ignore_errors: true  # optional tool; network download
+  ignore_errors: true  # optional tool; network download (checksum mismatch also shows as ignored)
   tags:
     - light
     - lazygit
