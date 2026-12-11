@@ -1,0 +1,43 @@
+name: Syntax Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Ansible and collections
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ansible"
+          "$RUNNER_TEMP/ansible/bin/pip" install --quiet 'ansible-core==2.20.*'
+          echo "$RUNNER_TEMP/ansible/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/ansible/bin/ansible-galaxy" collection install -r requirements.yml
+
+      - name: Ansible playbook syntax check
+        run: ansible-playbook -i localhost, --syntax-check deploy.yml
+
+      - name: Bash syntax check
+        run: |
+          while IFS= read -r -d '' f; do
+            bash -n "$f"
+          done < <(git ls-files -z '*.sh')
+
+      - name: Zsh syntax check
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends zsh
+          for f in configs/zshrc configs/p10k.zsh util/ssh/zsh-ssh-util.zshrc; do
+            zsh -n "$f"
+          done
+
+      - name: JSON syntax check
+        run: jq empty configs/claude/settings.fragment.json configs/nvim/lazy-lock.json
